@@ -861,7 +861,7 @@
 
         function applyDemoRestrictions() {
             if (!window.AppConfig.demo_mode) return;
-            document.querySelectorAll('#newUserBtn, #dbExport, #importBtn, #dbFile, #defaultLife, [data-pin], [data-deactivate]').forEach(function (el) {
+            document.querySelectorAll('#newUserBtn, #dbExport, #importBtn, #dbFile, #defaultLife, [data-pin], [data-role], [data-deactivate], [data-reactivate]').forEach(function (el) {
                 el.disabled = true;
                 el.title = 'Disabled in the demo';
                 if (el.tagName === 'BUTTON' && el.textContent !== 'Disabled in the demo') el.textContent = 'Disabled in the demo';

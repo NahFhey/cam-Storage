@@ -1,12 +1,11 @@
 (function () {
     'use strict';
-    async function enter(tour) {
+    async function enter() {
         try {
             await API.demoLogin();
-            if (tour) { localStorage.setItem('cam_tour_step', '0'); localStorage.removeItem('cam_tour_tool'); }
-            location.href = tour ? '/static/hot-list.html' : '/static/index.html';
+            location.href = '/static/index.html';
         } catch (e) { document.getElementById('landingError').innerHTML = UI.inlineAlert(e.message, 'error'); }
     }
-    document.getElementById('tryDemo').onclick = function () { enter(false); };
-    document.getElementById('takeTour').onclick = function () { enter(true); };
+    document.getElementById('tryDemo').onclick = enter;
+    document.getElementById('takeTour').onclick = function () { if (window.CamTour) CamTour.start(); };
 })();

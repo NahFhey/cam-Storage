@@ -48,6 +48,7 @@
                 var result = await API.resolveEntry(entry);
                 if (result.status === 'exact') {
                     await showMove(result.cam_item, result.job);
+                    window.dispatchEvent(new CustomEvent('toolLookedUp', {detail:result}));
                 } else if (result.status === 'multiple') {
                     showPicker(result.candidates, result.job);
                 } else if (result.status === 'job_not_found') {
@@ -185,6 +186,7 @@
                 var n = state.setCams.length - (counts[btn.dataset.station] || 0);
                 btn.title = whole ? 'Move ' + n + ' of ' + state.setCams.length + ' cams to ' + U.stationLabel(btn.dataset.station) : 'Move this cam to ' + U.stationLabel(btn.dataset.station);
             });
+            window.dispatchEvent(new CustomEvent('toolScopeChanged', {detail:{scope:state.scope}}));
         }
 
         document.querySelectorAll('[data-scope]').forEach(function (b) {
@@ -509,6 +511,11 @@
         });
 
         window.EntryLookup = function (entry) { entryInput.value = entry; return lookup(entry); };
+        window.EntryTourView = {
+            scope: setScope,
+            reset: resetUI,
+            current: function () { return state.cam && state.cam.id; }
+        };
 
         Auth.onReady(function () {
             loadActivity();
