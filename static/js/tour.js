@@ -5,7 +5,7 @@
     var key = 'cam_tour_step', layer, step = null, generation = 0, watcher = null;
     var pages = ['hot-list', 'job', 'entry', 'entry', 'entry', 'analytics', 'analytics'];
     var steps = [
-        ['#hotList', 'What needs attention', 'Jobs rise when tools need sharpening, a die position is blocked, or every cam is in Sharpen. The priority setting also contributes. Open the top job with Next.'],
+        ['#hotList', 'What needs attention', 'Jobs rise when tools need sharpening, a cam position is blocked, or every cam is in Sharpen. The priority setting also contributes. Open the top job with Next.'],
         ['#toolsTable', 'One job, several sets', 'Each set has individual cams. The station totals and cam rows show where every tool is now.'],
         ['#lookupForm', 'Find a tool', 'Scan the label or type a job, set and cam number. In the demo we have looked up a real sample tool for you.'],
         ['#moveCard', 'Move a cam', 'The placeholder profile identifies orientation. Material left shows the usable steel remaining. Tap the orange Sharpen station to record a move.'],

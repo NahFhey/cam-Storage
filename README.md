@@ -27,7 +27,7 @@ The application maintains a complete audit log of all movements, computes priori
 - ✅ Analytics dashboards (moves, dwell times, cycle counts, sharpen backlog, refill forecast)
 - ✅ Search functionality by S-number, set, or cam
 - ✅ Job and tool management interface
-- ✅ Bulk CAM item creation with die position configuration
+- ✅ Bulk CAM item creation with cam position configuration
 - ✅ Data export (CSV and SQLite database download) and database import/restore
 - ✅ PIN-based user authentication with role-based access (admin/user)
 - ✅ Tool lifespan tracking with material removal and refill forecasting
@@ -127,7 +127,7 @@ export PORT="8000"
 
 ### Runtime Configuration:
 These settings are stored in the database (not environment variables) and changed under **Admin → Settings & data**:
-- **Auto-Bump** (on for new databases): When moving a cam to Active, the active cam with the same die position from a *different* set of the job is moved to Sharpen
+- **Auto-Bump** (on for new databases): When moving a cam to Active, the active cam with the same cam position from a *different* set of the job is moved to Sharpen
 - **Default Material Life**: Default max material life for new tool lifespans
 
 ## Running on Raspberry Pi Kiosk Mode
@@ -172,7 +172,7 @@ See **[INSTALL_RASPBERRY_PI.md](INSTALL_RASPBERRY_PI.md)** for the full setup. I
 
 ### Admin Screen (requires admin login)
 - **Jobs**: create, edit, delete; change priority (a reason is recorded in the audit log)
-- **Tools**: add sets & cams with a live preview; edit die position, orientation, material life and notes (auto-saves)
+- **Tools**: add sets & cams with a live preview; edit cam position, orientation, material life and notes (auto-saves)
 - **Top 5**: reorder by drag or ▲▼ buttons (touch friendly), swap jobs in, review priority history and escalation analytics
 - **Users**: add users, reset PINs, change roles, deactivate/reactivate
 - **Settings & data**: auto-bump, default material life, CSV exports, database backup and restore

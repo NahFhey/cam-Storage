@@ -145,7 +145,7 @@
                         <input type="checkbox" id="autoBump">
                         <span class="switch-track"></span>
                         <span class="switch-text"><strong>Auto-bump on Active</strong>
-                            <span>Moving a cam to Active sends the active cam with the same die position from another set to Sharpen.</span></span>
+                            <span>Moving a cam to Active sends the active cam with the same cam position from another set to Sharpen.</span></span>
                     </label>
                     <div class="field" style="max-width:320px">
                         <label class="field-label" for="defaultLife">Default material life (inches)</label>
@@ -382,7 +382,7 @@
             var row = document.createElement('div');
             row.className = 'cam-config-row';
             row.innerHTML = '<strong></strong>' +
-                '<select class="select select-sm cam-die" aria-label="Die position"><option value="">Die position…</option><option value="upper">Upper</option><option value="lower">Lower</option></select>' +
+                '<select class="select select-sm cam-die" aria-label="Cam position"><option value="">Cam position…</option><option value="upper">Upper</option><option value="lower">Lower</option></select>' +
                 '<select class="select select-sm cam-orient" aria-label="Orientation"><option value="">Orientation…</option><option value="enter">Enter</option><option value="exit">Exit</option></select>' +
                 '<button type="button" class="btn btn-sm btn-ghost btn-icon" aria-label="Remove cam">' + U.icon('x') + '</button>';
             row.querySelector('button').addEventListener('click', function () {
@@ -457,7 +457,7 @@
                 }
                 var prevSet = null;
                 container.innerHTML = '<div class="table-wrap"><table class="table"><thead><tr><th>Set</th><th>Cam</th><th>Station</th>' +
-                    '<th>Die position</th><th>Orientation</th><th>Material life (in)</th><th>Profile JSON</th><th>Notes</th></tr></thead><tbody>' +
+                    '<th>Cam position</th><th>Orientation</th><th>Material life (in)</th><th>Profile JSON</th><th>Notes</th></tr></thead><tbody>' +
                     data.cam_items.map(function (c) {
                         var newSet = c.set_no !== prevSet;
                         prevSet = c.set_no;

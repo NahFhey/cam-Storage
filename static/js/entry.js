@@ -120,7 +120,7 @@
             document.getElementById('toolTitle').innerHTML = U.toolId(job.s_number, cam.set_no, cam.cam_no);
             var meta = [];
             if (job.title) meta.push('<span>' + U.esc(job.title) + '</span>');
-            meta.push('<span class="chip" title="Die position is the upper or lower half of the die; enter/exit steel identifies the cutting side.">' + camDescription(cam) + '</span>');
+            meta.push('<span class="chip" title="Cam position is upper or lower; enter/exit steel identifies the cutting side.">' + camDescription(cam) + '</span>');
             meta.push('<span>Updated ' + U.timeAgo(cam.status_updated_at) + '</span>');
             document.getElementById('toolMeta').innerHTML = meta.join('');
             document.getElementById('toolStation').innerHTML = U.stationBadge(cam.status_station, true);
@@ -198,7 +198,7 @@
         });
 
         function camDescription(cam) {
-            return U.esc(U.capitalize(cam.die_position || 'Unspecified')) + ' die · ' + U.esc(U.capitalize(cam.enter_die_steel || cam.exit_die_steel || 'Unspecified')) + ' steel';
+            return U.esc(U.capitalize(cam.die_position || 'Unspecified')) + ' cam · ' + U.esc(U.capitalize(cam.enter_die_steel || cam.exit_die_steel || 'Unspecified')) + ' steel';
         }
 
         async function loadLife(cam) {
