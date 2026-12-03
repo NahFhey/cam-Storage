@@ -77,6 +77,7 @@
             void dots.offsetWidth;
             dots.classList.add('is-error');
             pinPad.reset();
+            global.dispatchEvent(new CustomEvent('loginFailed'));
         } finally {
             U.setLoading(btn, false);
         }
@@ -92,6 +93,7 @@
         document.querySelectorAll('main, header').forEach(function (el) { el.inert = true; });
         overlay.querySelector('#loginBtn').focus();
         overlay.querySelector('#loginError').textContent = '';
+        global.dispatchEvent(new CustomEvent('authScreenReady'));
     }
 
     function hideOverlay() {
@@ -204,7 +206,8 @@
             if (ready) fn(global.Session.user());
         },
         user: function () { return global.Session.user(); },
-        isAdmin: function () { return global.Session.isAdmin(); }
+        isAdmin: function () { return global.Session.isAdmin(); },
+        refresh: onAuthenticated
     };
 
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', checkSession);

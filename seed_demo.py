@@ -29,7 +29,7 @@ def _cam_history(cid, target):
     if target == 'refill':
         sharpenings = capacity
     elif cid == 1:
-        sharpenings = 23  # The tour's 92%-used tool earned its wear over months.
+        sharpenings = 23  # This older tool earned its wear over months.
     elif cid % 7 == 0:
         sharpenings = capacity + 1 + cid % 4
     else:
@@ -113,7 +113,8 @@ def seed_demo(path, *, now=None):
                         (job_id, set_no, cam_no, die_position, enter_die_steel, status_station, created_at, profile_params)
                         VALUES (?, ?, ?, ?, ?, 'cabinet', ?, ?)''',
                         (job, set_no, cam_no, die, steel, stamp(0), json.dumps({'length': 105+j*4, 'height': 32+cam_no*2, 'bevel_deg': 25+j*3}))).lastrowid
-                    # Job 1842 carries both tour flags: all in Sharpen means blocked.
+                    # A separate job supplies full Sharpen sets for the guided tour.
+                    # The other jobs supply Cabinet/Active pairs at the same cam position.
                     # Other jobs have a complete active set and mostly cabinet stock,
                     # with one cam awaiting sharpening and one awaiting new steels.
                     if j == 1:

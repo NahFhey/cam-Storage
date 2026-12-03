@@ -255,6 +255,40 @@ async def demo_admin(request: Request, db: aiosqlite.Connection = Depends(get_db
     return await get_admin_user(await get_current_user(request, db))
 
 
+@router.get("/api/demo/tour-scenario")
+async def tour_scenario(db: aiosqlite.Connection = Depends(get_db)):
+    """Resolve the story from current sample data, before the visitor signs in."""
+    if not config.DEMO_MODE:
+        raise HTTPException(status_code=404, detail="Not found")
+    replacement = await fetch_one(db, """
+        SELECT c.id, c.job_id, c.set_no, c.cam_no, c.die_position AS cam_position,
+               j.s_number,
+               (SELECT a.id FROM cam_items a WHERE a.job_id = c.job_id
+                AND a.set_no != c.set_no AND a.die_position = c.die_position
+                AND a.status_station = 'active' ORDER BY a.id LIMIT 1) AS paired_cam_id
+        FROM cam_items c JOIN jobs j ON j.id = c.job_id
+        WHERE c.status_station = 'cabinet' AND c.die_position IS NOT NULL
+        AND EXISTS (SELECT 1 FROM cam_items a WHERE a.job_id = c.job_id
+                    AND a.set_no != c.set_no AND a.die_position = c.die_position
+                    AND a.status_station = 'active') ORDER BY c.id LIMIT 1""")
+    sharpening = None
+    if replacement:
+        sharpening = await fetch_one(db, """
+            SELECT c.job_id, c.set_no, MIN(c.cam_no) AS cam_no, j.s_number
+            FROM cam_items c JOIN jobs j ON j.id = c.job_id WHERE c.job_id != ?
+            GROUP BY c.job_id, c.set_no
+            HAVING SUM(c.status_station != 'sharpen') = 0
+            ORDER BY c.job_id, c.set_no LIMIT 1""", (replacement['job_id'],))
+    if not replacement or not sharpening:
+        return {"available": False, "replacement": None, "sharpening_set": None}
+    for item in (replacement, sharpening):
+        item['display_id'] = f"{item['s_number']}-{item['set_no']}-{item['cam_no']}"
+    async with db.execute('SELECT id FROM cam_items WHERE job_id = ? AND set_no = ? ORDER BY cam_no',
+                          (sharpening['job_id'], sharpening['set_no'])) as cursor:
+        sharpening['cam_ids'] = [row['id'] for row in await cursor.fetchall()]
+    return {"available": True, "replacement": replacement, "sharpening_set": sharpening}
+
+
 @router.post("/api/demo/reset")
 async def reset_demo(admin: dict = Depends(demo_admin)):
     if not config.DEMO_MODE:
