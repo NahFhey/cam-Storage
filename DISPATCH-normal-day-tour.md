@@ -1,5 +1,6 @@
 ---
-status: active
+status: done
+landed: ccf4038
 ---
 # DISPATCH — normal-day-tour
 
