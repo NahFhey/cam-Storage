@@ -13,6 +13,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import config
 from database import init_database, get_db
+# Import-time logging must also stay outside the repository during tests.
+_test_logs = tempfile.TemporaryDirectory(prefix="cam-test-logs-")
+os.environ["CAM_LOG_PATH"] = os.path.join(_test_logs.name, "cam_tracking.log")
 from main import app, limiter
 
 

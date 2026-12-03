@@ -81,7 +81,6 @@
             global.dispatchEvent(new CustomEvent('sessionExpired'));
             throw new Error('Your session has expired. Please log in again.');
         }
-        if (response.status === 403) throw new Error('Admin access required for this action.');
         if (!response.ok) throw new Error(await errorMessage(response));
 
         var type = response.headers.get('content-type') || '';
@@ -123,6 +122,13 @@
             Session.save(data.token, data.user);
             return data;
         },
+        demoLogin: async function () {
+            var data = await request('/auth/demo-login', {method:'POST'});
+            Session.save(data.token, data.user);
+            return data;
+        },
+        resetDemo: function () { return request('/demo/reset', {method:'POST'}); },
+        undoBatch: function (id) { return request('/moves/undo-batch/' + encodeURIComponent(id), {method:'POST'}); },
         logout: async function () {
             try { await request('/auth/logout', { method: 'POST' }); } catch (e) { /* ignore */ }
             Session.clear();

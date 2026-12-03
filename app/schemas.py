@@ -1,4 +1,6 @@
 """Request models with validation."""
+import json
+
 from typing import Annotated, Dict, List, Optional
 
 from pydantic import AfterValidator, BaseModel, Field, field_validator
@@ -60,7 +62,24 @@ class Top5ReorderRequest(BaseModel):
 
 # ========== CAM Items ==========
 
-class CamItemCreate(BaseModel):
+class ProfileFields(BaseModel):
+    profile_params: Optional[str] = Field(None, max_length=4000)
+
+    @field_validator('profile_params')
+    @classmethod
+    def validate_profile(cls, value):
+        if value is None:
+            return value
+        try:
+            parsed = json.loads(value, parse_constant=lambda x: (_ for _ in ()).throw(ValueError(x)))
+        except (ValueError, TypeError):
+            raise ValueError('profile_params must be valid JSON')
+        if not isinstance(parsed, dict):
+            raise ValueError('profile_params must be a JSON object')
+        return value
+
+
+class CamItemCreate(ProfileFields):
     job_id: int = Field(..., gt=0)
     set_no: int = Field(..., gt=0, le=999)
     cam_no: int = Field(..., gt=0, le=999)
@@ -73,7 +92,7 @@ class CamItemCreate(BaseModel):
     max_material_life: Optional[float] = MaterialLife
 
 
-class CamItemUpdate(BaseModel):
+class CamItemUpdate(ProfileFields):
     die_position: DiePosition = None
     enter_die_steel: Optional[str] = Field(None, max_length=50)
     exit_die_steel: Optional[str] = Field(None, max_length=50)

@@ -83,6 +83,21 @@ async def move_set(request: Request, body: SetMoveRequest, db: aiosqlite.Connect
     return result
 
 
+@router.post("/moves/undo-batch/{batch_id}")
+async def undo_batch(batch_id: str, db: aiosqlite.Connection = Depends(get_db),
+                     user: dict = Depends(get_current_user)):
+    cursor = await db.execute("SELECT cam_item_id FROM moves WHERE batch_id = ? AND undone = 0 LIMIT 1", (batch_id,))
+    row = await cursor.fetchone()
+    if not row:
+        raise HTTPException(status_code=400, detail="No live moves in this batch")
+    try:
+        result = await undo_last_move(db, row['cam_item_id'], batch_id=batch_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    cache.invalidate()
+    return result
+
+
 @router.post("/moves/undo/{cam_item_id}")
 async def undo_move(cam_item_id: int, db: aiosqlite.Connection = Depends(get_db),
                     user: dict = Depends(get_current_user)):

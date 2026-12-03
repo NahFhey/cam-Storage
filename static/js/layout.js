@@ -4,6 +4,8 @@
     'use strict';
 
     var THEME_KEY = 'cam_theme';
+    global.AppConfig = {demo_mode:false};
+    global.AppConfigReady = global.API.config().then(function (cfg) { global.AppConfig = cfg; return cfg; }).catch(function () { return global.AppConfig; });
 
     function storedTheme() {
         try { return localStorage.getItem(THEME_KEY); } catch (e) { return null; }
@@ -44,6 +46,8 @@
                     (item.page === page ? ' aria-current="page"' : '') + '>' + U.icon(item.icon) + item.label + '</a>';
             }).join('') + '</nav>' +
             '<div class="topbar-end">' +
+            '<button type="button" class="topbar-btn" id="tourStart" aria-label="Replay guided tour">?</button>' +
+            '<button type="button" class="topbar-btn hidden" id="demoReset">Reset demo</button>' +
             '<button type="button" class="topbar-btn" id="themeToggle" aria-label="Toggle dark mode"></button>' +
             '<div id="userArea" class="row" style="gap:0.5rem"></div>' +
             '</div>';
@@ -62,6 +66,20 @@
         });
         paintToggle();
         refreshAdminLinks();
+        var tourScript = document.createElement('script');
+        tourScript.src = '/static/js/tour.js';
+        document.head.appendChild(tourScript);
+        header.querySelector('#tourStart').addEventListener('click', function () { if (global.CamTour) global.CamTour.start(); });
+        global.AppConfigReady.then(function (cfg) {
+            if (!cfg.demo_mode) return;
+            header.querySelector('#demoReset').classList.remove('hidden');
+            header.querySelector('#demoReset').addEventListener('click', async function () {
+                var ok = await U.confirmDialog('Reset demo?', 'Restores the sample shop and removes demo changes.', {confirmLabel:'Reset demo'});
+                if (!ok) return;
+                try { await global.API.demoLogin(); await global.API.resetDemo(); global.Session.clear(); location.href = '/'; }
+                catch (e) { U.toast(e.message, {type:'error'}); }
+            });
+        });
     }
 
     function refreshAdminLinks() {

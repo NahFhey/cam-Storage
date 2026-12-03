@@ -457,7 +457,7 @@
                 }
                 var prevSet = null;
                 container.innerHTML = '<div class="table-wrap"><table class="table"><thead><tr><th>Set</th><th>Cam</th><th>Station</th>' +
-                    '<th>Die position</th><th>Orientation</th><th>Material life (in)</th><th>Notes</th></tr></thead><tbody>' +
+                    '<th>Die position</th><th>Orientation</th><th>Material life (in)</th><th>Profile JSON</th><th>Notes</th></tr></thead><tbody>' +
                     data.cam_items.map(function (c) {
                         var newSet = c.set_no !== prevSet;
                         prevSet = c.set_no;
@@ -469,6 +469,7 @@
                             '<td><select class="select select-sm" data-field="enter_die_steel"><option value="">—</option>' +
                             ['enter', 'exit'].map(function (v) { return '<option value="' + v + '"' + (c.enter_die_steel === v ? ' selected' : '') + '>' + U.capitalize(v) + '</option>'; }).join('') + '</select></td>' +
                             '<td><input type="number" class="input input-sm" data-field="max_material_life" step="0.001" min="0.001" max="2" inputmode="decimal" style="width:7rem" value="' + esc(c.max_material_life) + '"></td>' +
+                            '<td><textarea class="textarea" data-field="profile_params" rows="2" maxlength="4000" aria-label="Profile JSON for Cam ' + c.cam_no + '" placeholder="{&quot;length&quot;:120,&quot;height&quot;:42,&quot;bevel_deg&quot;:45}">' + esc(c.profile_params || '') + '</textarea></td>' +
                             '<td><input type="text" class="input input-sm" data-field="notes" maxlength="1000" style="min-width:12rem" value="' + esc(c.notes || '') + '"></td></tr>';
                     }).join('') + '</tbody></table></div>';
                 container.querySelectorAll('[data-field]').forEach(function (field) {
@@ -485,10 +486,16 @@
             row.querySelectorAll('[data-field]').forEach(function (f) {
                 var v = f.value.trim();
                 if (f.dataset.field === 'max_material_life') { if (v) updates.max_material_life = parseFloat(v); }
+                else if (f.dataset.field === 'profile_params') updates.profile_params = v || null;
                 else if (f.dataset.field === 'notes') updates.notes = v;
                 else if (v) updates[f.dataset.field] = v;
             });
             try {
+                if (updates.profile_params) {
+                    var profile;
+                    try { profile = JSON.parse(updates.profile_params); } catch (e) { throw new Error('Profile must be valid JSON'); }
+                    if (!profile || typeof profile !== 'object' || Array.isArray(profile)) throw new Error('Profile must be a JSON object');
+                }
                 await API.updateCamItem(row.dataset.cam, updates);
                 flashRow(row);
             } catch (err) {
@@ -819,7 +826,9 @@
             if (isNaN(life) || life < 0.001 || life > 2) { U.toast('Default material life must be between 0.001 and 2.000 inches', { type: 'warning' }); return; }
             U.setLoading(btn, true);
             try {
-                await API.updateConfig({ auto_bump_enabled: document.getElementById('autoBump').checked, default_material_life: life });
+                var update = {auto_bump_enabled:document.getElementById('autoBump').checked};
+                if (!window.AppConfig.demo_mode) update.default_material_life = life;
+                await API.updateConfig(update);
                 U.toast('Settings saved', { type: 'success' });
             } catch (err) {
                 U.toast(err.message, { type: 'error' });
@@ -850,7 +859,17 @@
 
         // ========== Init ==========
 
+        function applyDemoRestrictions() {
+            if (!window.AppConfig.demo_mode) return;
+            document.querySelectorAll('#newUserBtn, #dbExport, #importBtn, #dbFile, #defaultLife, [data-pin], [data-deactivate]').forEach(function (el) {
+                el.disabled = true;
+                el.title = 'Disabled in the demo';
+                if (el.tagName === 'BUTTON' && el.textContent !== 'Disabled in the demo') el.textContent = 'Disabled in the demo';
+            });
+        }
+        new MutationObserver(applyDemoRestrictions).observe(document.querySelector('main'), {childList:true,subtree:true});
         Auth.onReady(function () {
+            applyDemoRestrictions();
             loaded = {};
             showTab(location.hash.slice(1), true);
         });

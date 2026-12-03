@@ -26,14 +26,21 @@
             '<div class="pin-dots" id="pinDots" aria-live="polite"></div>' +
             '<div class="login-error" id="loginError" role="alert"></div>' +
             U.keypadHtml() +
+            (global.AppConfig.demo_mode ? '<button type="button" class="btn btn-lg btn-block" id="demoLoginBtn">Use demo account</button>' : '') +
             '<button type="submit" class="btn btn-primary btn-xl btn-block" id="loginBtn" style="margin-top:0.85rem">Sign in</button>' +
             '</form>';
         document.body.appendChild(overlay);
 
+        var demoBtn = overlay.querySelector('#demoLoginBtn');
+        if (demoBtn) demoBtn.addEventListener('click', async function () {
+            try { await global.API.demoLogin(); hideOverlay(); onAuthenticated(); }
+            catch (e) { overlay.querySelector('#loginError').textContent = e.message; }
+        });
         var dots = overlay.querySelector('#pinDots');
         var form = overlay.querySelector('form');
         pinPad = U.bindKeypad(overlay, {
             maxDigits: MAX_PIN,
+            capture: true,
             onChange: function (digits) {
                 dots.innerHTML = digits.length
                     ? new Array(digits.length + 1).join('<i></i>')
@@ -82,11 +89,14 @@
         global.Layout.refreshAdminLinks();
         overlay.classList.remove('hidden');
         pinPad.reset();
+        document.querySelectorAll('main, header').forEach(function (el) { el.inert = true; });
+        overlay.querySelector('#loginBtn').focus();
         overlay.querySelector('#loginError').textContent = '';
     }
 
     function hideOverlay() {
         overlay.classList.add('hidden');
+        document.querySelectorAll('main, header').forEach(function (el) { el.inert = false; });
     }
 
     // ========== Inactivity auto-logout ==========
@@ -165,6 +175,7 @@
     }
 
     async function checkSession() {
+        await global.AppConfigReady;
         buildOverlay();
         if (!global.Session.isLoggedIn()) {
             showOverlay();

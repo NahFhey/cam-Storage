@@ -6,6 +6,8 @@ Business logic for CAM tracking operations:
 - Tool lifespan tracking and forecasting
 """
 import logging
+import json
+from uuid import uuid4
 from math import floor
 from typing import Dict, List, Optional, Tuple
 
@@ -21,7 +23,7 @@ class CamNotFoundError(ValueError):
 
 # Columns returned whenever a cam item is serialized
 CAM_ITEM_COLUMNS = """id, job_id, set_no, cam_no, die_position, enter_die_steel, exit_die_steel,
-       status_station, status_updated_at, notes, eol_cycles_expected, max_material_life, created_at"""
+       status_station, status_updated_at, notes, eol_cycles_expected, max_material_life, created_at, profile_params"""
 
 
 def requires_material_removed(from_station: str, to_station: str) -> bool:
@@ -47,11 +49,11 @@ async def _set_station(db, cam_item_id: int, station: str):
 
 async def _insert_move(db, cam_item_id: int, from_station: str, to_station: str,
                        operator: str, notes: Optional[str] = None,
-                       material_removed: Optional[float] = None) -> int:
+                       material_removed: Optional[float] = None, batch_id: str = None, undo_state: str = None) -> int:
     cursor = await db.execute(
-        """INSERT INTO moves (cam_item_id, from_station, to_station, operator, notes, material_removed)
-           VALUES (?, ?, ?, ?, ?, ?)""",
-        (cam_item_id, from_station, to_station, operator, notes, material_removed)
+        """INSERT INTO moves (cam_item_id, from_station, to_station, operator, notes, material_removed, batch_id, undo_state)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+        (cam_item_id, from_station, to_station, operator, notes, material_removed, batch_id, undo_state)
     )
     return cursor.lastrowid
 
@@ -68,7 +70,7 @@ async def _apply_lifespan_tracking(db, cam_item_id: int, from_station: str, to_s
 
 async def _apply_move(db, cam_item_id: int, to_station: str, operator: str,
                       notes: Optional[str] = None, auto_bump: bool = False,
-                      material_removed: Optional[float] = None, exclude_from_avg: bool = False) -> Dict:
+                      material_removed: Optional[float] = None, exclude_from_avg: bool = False, batch_id: str = None) -> Dict:
     """Perform a single move inside the caller's transaction (no commit)."""
     if to_station not in config.STATIONS:
         raise ValueError(f"Invalid station: {to_station}")
@@ -99,10 +101,9 @@ async def _apply_move(db, cam_item_id: int, to_station: str, operator: str,
         )
         existing_active = await cursor.fetchone()
         if existing_active:
-            await _set_station(db, existing_active['id'], 'sharpen')
-            bump_move_id = await _insert_move(
-                db, existing_active['id'], 'active', 'sharpen', operator, 'Auto-bumped by system'
-            )
+            bump = await _apply_move(db, existing_active['id'], 'sharpen', operator,
+                                     notes='Auto-bumped by system', batch_id=batch_id)
+            bump_move_id = bump['move_id']
             auto_bumped = {
                 "cam_item_id": existing_active['id'],
                 "move_id": bump_move_id,
@@ -112,12 +113,18 @@ async def _apply_move(db, cam_item_id: int, to_station: str, operator: str,
                 "cam_no": existing_active['cam_no']
             }
 
+    cursor = await db.execute("SELECT status_station, status_updated_at FROM cam_items WHERE id = ?", (cam_item_id,))
+    previous = dict(await cursor.fetchone())
+    cursor = await db.execute("SELECT * FROM tool_lifespans WHERE cam_item_id = ?", (cam_item_id,))
+    previous['lifespans'] = [dict(r) for r in await cursor.fetchall()]
     await _set_station(db, cam_item_id, to_station)
-    move_id = await _insert_move(db, cam_item_id, from_station, to_station, operator, notes, material_removed)
+    move_id = await _insert_move(db, cam_item_id, from_station, to_station, operator, notes,
+                                 material_removed, batch_id, json.dumps(previous))
     await _apply_lifespan_tracking(db, cam_item_id, from_station, to_station, material_removed, exclude_from_avg)
 
     return {
         "success": True,
+        "batch_id": batch_id,
         "cam_item_id": cam_item_id,
         "set_no": cam_item['set_no'],
         "cam_no": cam_item['cam_no'],
@@ -147,13 +154,15 @@ async def move_cam_to_station(
     to 'sharpen'.
     """
     try:
+        await db.execute("BEGIN IMMEDIATE")
         result = await _apply_move(
             db, cam_item_id, to_station,
             operator=operator or config.DEFAULT_OPERATOR,
             notes=notes,
             auto_bump=await _resolve_auto_bump(db, auto_bump),
             material_removed=material_removed,
-            exclude_from_avg=exclude_from_avg
+            exclude_from_avg=exclude_from_avg,
+            batch_id=uuid4().hex
         )
         await db.commit()
         return result
@@ -162,7 +171,16 @@ async def move_cam_to_station(
         raise
 
 
-async def move_set_to_station(
+async def move_set_to_station(db, *args, **kwargs) -> Dict:
+    try:
+        await db.execute("BEGIN IMMEDIATE")
+        return await _move_set_to_station(db, *args, **kwargs)
+    except Exception:
+        await db.rollback()
+        raise
+
+
+async def _move_set_to_station(
     db,
     job_id: int,
     set_no: int,
@@ -188,6 +206,7 @@ async def move_set_to_station(
     if to_station not in config.STATIONS:
         raise ValueError(f"Invalid station: {to_station}")
 
+    batch_id = uuid4().hex
     cursor = await db.execute(
         """SELECT id, cam_no, die_position, status_station FROM cam_items
            WHERE job_id = ? AND set_no = ? ORDER BY cam_no""",
@@ -225,7 +244,7 @@ async def move_set_to_station(
                 )
                 for row in await cursor.fetchall():
                     bumped.append(await _apply_move(
-                        db, row['id'], 'sharpen', operator, notes='Auto-bumped by set move'
+                        db, row['id'], 'sharpen', operator, notes='Auto-bumped by set move', batch_id=batch_id
                     ))
 
         moved = []
@@ -234,7 +253,7 @@ async def move_set_to_station(
                 db, cam['id'], to_station, operator,
                 material_removed=material_removed.get(cam['id']),
                 notes=notes.get(cam['id']),
-                exclude_from_avg=exclude_from_avg.get(cam['id'], False)
+                exclude_from_avg=exclude_from_avg.get(cam['id'], False), batch_id=batch_id
             ))
 
         if not moved and not bumped:
@@ -247,6 +266,7 @@ async def move_set_to_station(
 
     return {
         "success": True,
+        "batch_id": batch_id,
         "job_id": job_id,
         "set_no": set_no,
         "to_station": to_station,
@@ -257,7 +277,53 @@ async def move_set_to_station(
     }
 
 
-async def undo_last_move(db, cam_item_id: int) -> Dict:
+async def undo_last_move(db, cam_item_id: int, batch_id: str = None) -> Dict:
+    """Revert one operation and its auto-bumps in a single transaction.
+
+    Reject the entire undo if any touched cam has subsequently moved.
+    Restore exact before-state snapshots, including timestamps and lifespans.
+    """
+    try:
+        await db.execute("BEGIN IMMEDIATE")
+        cursor = await db.execute(
+            "SELECT * FROM moves WHERE cam_item_id = ? AND undone = 0 ORDER BY id DESC LIMIT 1",
+            (cam_item_id,))
+        last = await cursor.fetchone()
+        if not last:
+            raise ValueError("No moves to undo for this CAM item")
+        if batch_id and last['batch_id'] != batch_id:
+            raise ValueError("Cannot undo: this tool has moved again")
+        if not last['batch_id']:
+            result = await _undo_legacy_move(db, cam_item_id)
+        else:
+            cursor = await db.execute("SELECT * FROM moves WHERE batch_id = ? ORDER BY id DESC", (last['batch_id'],))
+            records = [dict(r) for r in await cursor.fetchall()]
+            for move in records:
+                cursor = await db.execute("SELECT MAX(id) FROM moves WHERE cam_item_id = ? AND undone = 0", (move['cam_item_id'],))
+                latest = (await cursor.fetchone())[0]
+                if move['undone'] or latest != move['id']:
+                    raise ValueError("Cannot undo: a cam in this move has moved again")
+            for move in records:
+                before = json.loads(move['undo_state'])
+                await db.execute("UPDATE cam_items SET status_station = ?, status_updated_at = ? WHERE id = ?",
+                                 (before['status_station'], before['status_updated_at'], move['cam_item_id']))
+                await db.execute("DELETE FROM tool_lifespans WHERE cam_item_id = ?", (move['cam_item_id'],))
+                for lifespan in before['lifespans']:
+                    columns = list(lifespan)
+                    await db.execute(f"INSERT INTO tool_lifespans ({','.join(columns)}) VALUES ({','.join('?' for _ in columns)})",
+                                     [lifespan[c] for c in columns])
+                await db.execute("UPDATE moves SET undone = 1 WHERE id = ?", (move['id'],))
+            result = {"success": True, "cam_item_id": cam_item_id,
+                      "undone_move_id": last['id'], "batch_id": last['batch_id'],
+                      "undone_count": len(records), "reverted_to_station": last['from_station']}
+        await db.commit()
+        return result
+    except Exception:
+        await db.rollback()
+        raise
+
+
+async def _undo_legacy_move(db, cam_item_id: int) -> Dict:
     """
     Undo the last move for a CAM item.
 
@@ -284,37 +350,32 @@ async def undo_last_move(db, cam_item_id: int) -> Dict:
     await db.execute("UPDATE moves SET undone = 1 WHERE id = ?", (last_move['id'],))
     await _set_station(db, cam_item_id, revert_to)
 
-    # Lifespan reversal is best-effort: the station revert must not be blocked by it
-    try:
-        material = last_move['material_removed']
-        if requires_material_removed(undone_from, undone_to) and material is not None:
-            active_ls = await get_active_lifespan(db, cam_item_id)
-            if active_ls:
-                await db.execute(
-                    "UPDATE tool_lifespans SET total_material_removed = ?, sharpen_count = ? WHERE id = ?",
-                    (max(0, active_ls['total_material_removed'] - material),
-                     max(0, active_ls['sharpen_count'] - 1),
-                     active_ls['id'])
-                )
-
-        if undone_from == 'refill' and undone_to != 'refill':
-            # Drop the (still empty) lifespan opened by leaving refill
+    # Legacy moves have no before-state snapshot. Reverse their bookkeeping strictly.
+    material = last_move['material_removed']
+    if requires_material_removed(undone_from, undone_to) and material is not None:
+        active_ls = await get_active_lifespan(db, cam_item_id)
+        if active_ls:
             await db.execute(
-                """DELETE FROM tool_lifespans
-                   WHERE cam_item_id = ? AND ended_at IS NULL
-                     AND sharpen_count = 0 AND total_material_removed = 0
-                     AND lifespan_number = (
-                         SELECT MAX(lifespan_number) FROM tool_lifespans
-                         WHERE cam_item_id = ? AND ended_at IS NULL)""",
-                (cam_item_id, cam_item_id)
+                "UPDATE tool_lifespans SET total_material_removed = ?, sharpen_count = ? WHERE id = ?",
+                (max(0, active_ls['total_material_removed'] - material),
+                 max(0, active_ls['sharpen_count'] - 1),
+                 active_ls['id'])
             )
 
-        if undone_to == 'refill' or undone_from == 'refill':
-            await _reopen_latest_closed_lifespan(db, cam_item_id)
-    except Exception as e:
-        logger.error(f"Lifespan undo tracking failed for cam {cam_item_id}: {e}")
+    if undone_from == 'refill' and undone_to != 'refill':
+        # Drop the (still empty) lifespan opened by leaving refill
+        await db.execute(
+            """DELETE FROM tool_lifespans
+               WHERE cam_item_id = ? AND ended_at IS NULL
+                 AND sharpen_count = 0 AND total_material_removed = 0
+                 AND lifespan_number = (
+                     SELECT MAX(lifespan_number) FROM tool_lifespans
+                     WHERE cam_item_id = ? AND ended_at IS NULL)""",
+            (cam_item_id, cam_item_id)
+        )
 
-    await db.commit()
+    if undone_to == 'refill' or undone_from == 'refill':
+        await _reopen_latest_closed_lifespan(db, cam_item_id)
 
     return {
         "success": True,

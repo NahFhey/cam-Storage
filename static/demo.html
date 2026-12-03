@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CAM Tracking Kiosk · Demo</title>
+    <link rel="stylesheet" href="/static/css/styles.css">
+    <script src="/static/js/ui.js"></script>
+    <script src="/static/js/api.js"></script>
+    <script src="/static/js/layout.js"></script>
+</head>
+<body data-page="demo">
+    <main class="page demo-landing">
+        <div class="card">
+            <span class="badge">Interactive shop demo</span>
+            <h1>CAM Tracking Kiosk</h1>
+            <p>Keep cutting-tool cams moving and production supplied. Track each job, set and cam around the cycle: Active (in use on the floor), Sharpen (dull steels being sharpened and shimmed), Cabinet (sharpened and ready to use), then back to Active. When steels reach end of life and can't be sharpened again, the cam goes to Refill for new steels and a re-burned profile. See what needs attention, record material removed and plan refills before a tool runs out.</p>
+            <div class="row">
+                <button type="button" class="btn btn-primary btn-xl" id="tryDemo">Try the demo</button>
+                <button type="button" class="btn btn-xl" id="takeTour">Take the guided tour</button>
+            </div>
+            <p class="muted">Sample data, ready to explore. Reset demo restores the sample shop.</p>
+            <div id="landingError" role="alert"></div>
+        </div>
+    </main>
+    <script src="/static/js/demo.js"></script>
+</body>
+</html>

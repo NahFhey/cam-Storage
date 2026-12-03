@@ -10,7 +10,7 @@ from business_logic import CAM_ITEM_COLUMNS
 from database import get_db_connection
 
 JOB_COLUMNS = "id, s_number, title, priority_level, created_at, notes"
-MOVE_COLUMNS = "id, cam_item_id, from_station, to_station, moved_at, operator, notes, material_removed, undone"
+MOVE_COLUMNS = "id, cam_item_id, from_station, to_station, moved_at, operator, notes, material_removed, undone, batch_id"
 USER_COLUMNS = "id, username, display_name, role, active, created_at, updated_at"
 
 __all__ = [

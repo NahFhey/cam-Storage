@@ -80,10 +80,10 @@ async def create_cam_item(item: CamItemCreate, db: aiosqlite.Connection = Depend
         cursor = await db.execute(
             """INSERT INTO cam_items
                (job_id, set_no, cam_no, die_position, enter_die_steel, exit_die_steel,
-                status_station, notes, eol_cycles_expected, max_material_life)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                status_station, notes, eol_cycles_expected, max_material_life, profile_params)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (item.job_id, item.set_no, item.cam_no, item.die_position, item.enter_die_steel,
-             item.exit_die_steel, item.status_station, item.notes, item.eol_cycles_expected, material_life)
+             item.exit_die_steel, item.status_station, item.notes, item.eol_cycles_expected, material_life, item.profile_params)
         )
     except aiosqlite.IntegrityError:
         await db.rollback()
@@ -110,7 +110,10 @@ async def update_cam_item(cam_item_id: int, item: CamItemUpdate, db: aiosqlite.C
                           admin_user: dict = Depends(get_admin_user)):
     """Update tool metadata (die steel, notes, material life...)."""
     await _get_cam_or_404(db, cam_item_id)
-    await update_row(db, "cam_items", cam_item_id, item.model_dump(exclude_none=True))
+    fields = item.model_dump(exclude_none=True)
+    if "profile_params" in item.model_fields_set:
+        fields["profile_params"] = item.profile_params
+    await update_row(db, "cam_items", cam_item_id, fields)
     await db.commit()
     return await _get_cam_or_404(db, cam_item_id)
 

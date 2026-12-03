@@ -106,9 +106,9 @@
         }
 
         /** Single-series column chart. points: [{label, value, tip}] */
-        function columnChart(points, format) {
+        function columnChart(points, format, emptyText) {
             var max = Math.max.apply(null, points.map(function (p) { return p.value; }).concat([0]));
-            if (!max) return U.emptyState('chart', 'No activity in this period');
+            if (!max) return U.emptyState('chart', 'No activity in this period', emptyText || 'Appears after tools have moved during this period.');
             var maxIdx = points.map(function (p) { return p.value; }).indexOf(max);
             var gap = points.length > 40 ? 2 : points.length > 14 ? 4 : 6;
             var every = Math.ceil(points.length / 8);
@@ -124,7 +124,7 @@
 
         function hbars(rows) {
             var max = Math.max.apply(null, rows.map(function (r) { return r.value; }).concat([0]));
-            if (!max) return U.emptyState('chart', 'No moves in this period');
+            if (!max) return U.emptyState('chart', 'No moves in this period', 'Appears after tools have moved during this period.');
             return '<div class="hbars">' + rows.map(function (r) {
                 return '<div class="hbar"><span>' + r.label + '</span><div class="hbar-track">' +
                     '<div class="hbar-fill" style="width:' + (r.value / max * 100) + '%"></div></div>' +
@@ -162,7 +162,7 @@
                 stat('Tools tracked', U.number(total)) +
                 stat('Moves', U.number(moves), 'Last ' + days + ' days') +
                 stat('Sharpen backlog', U.number(backlog.backlog_size || 0), 'Waiting ' + U.hoursLabel(backlog.avg_hours_in_sharpen) + ' on average', 'sharpen') +
-                stat('Avg life used', life.active.avg_percent_used !== null ? U.number(life.active.avg_percent_used) + '%' : '—', 'Across current lifespans');
+                stat('Avg life used', life.active.avg_percent_used !== null ? U.number(life.active.avg_percent_used) + '%' : '—', life.active.avg_percent_used !== null ? 'Across current lifespans' : 'Appears after tools have a recorded lifespan or sharpening.');
 
             document.getElementById('stationDist').innerHTML = total
                 ? U.stackbar(counts, true) + '<div class="grid grid-4" style="margin-top:1rem">' + U.STATIONS.map(function (s) {
@@ -174,7 +174,7 @@
 
             var c = life.completed, a = life.active;
             document.getElementById('lifespans').innerHTML =
-                '<div class="section-title" style="margin-top:0">Completed (refilled)</div><div class="grid grid-4">' +
+                '<div class="section-title" style="margin-top:0">Completed (refilled)</div>' + (c.completed_lifespans ? '' : '<p class="muted">Appears after cams finish a lifespan by moving to Refill.</p>') + '<div class="grid grid-4">' +
                 stat('Lifespans', U.number(c.completed_lifespans || 0)) +
                 stat('Avg sharpenings', c.avg_sharpenings !== null ? U.number(c.avg_sharpenings, 1) : '—',
                     c.completed_lifespans ? 'Range ' + c.min_sharpenings + '–' + c.max_sharpenings : '') +
@@ -184,7 +184,7 @@
                 stat('Lifespans', U.number(a.active_lifespans || 0)) +
                 stat('Avg sharpenings', a.avg_sharpenings !== null ? U.number(a.avg_sharpenings, 1) : '—') +
                 stat('Avg material removed', U.inches(a.avg_material_removed)) +
-                stat('Avg life used', a.avg_percent_used !== null ? U.number(a.avg_percent_used) + '%' : '—') +
+                stat('Avg life used', a.avg_percent_used !== null ? U.number(a.avg_percent_used) + '%' : '—', a.avg_percent_used === null ? 'Appears after cams have a recorded lifespan or sharpening.' : '') +
                 '</div>';
         }
 
@@ -205,7 +205,7 @@
             var movesEl = document.getElementById('movesChart');
             var matEl = document.getElementById('materialChart');
             movesEl.innerHTML = columnChart(movePoints, function (v) { return U.number(v); });
-            matEl.innerHTML = columnChart(materialPoints, function (v) { return U.inches(v); });
+            matEl.innerHTML = columnChart(materialPoints, function (v) { return U.inches(v); }, 'Appears after cams move from Sharpen to Cabinet with material removed recorded in this period.');
             U.bindChartTips(movesEl);
             U.bindChartTips(matEl);
         }

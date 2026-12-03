@@ -6,9 +6,9 @@ An offline-first web application for tracking cutting tool (CAM) movements on th
 
 This system allows shop-floor workers to quickly record tool movements between four stations:
 - **Active**: Currently in use on production floor
-- **Sharpen**: Needs sharpening/maintenance
+- **Sharpen**: Dull steels are sharpened and shimmed, then go to the Cabinet
 - **Cabinet**: Ready and available for use
-- **Refill**: Needs grinding/refurbishment
+- **Refill**: Steels at end of life (can't be sharpened again) are replaced and the profile re-burned
 
 The application maintains a complete audit log of all movements, computes priority hot lists, and provides analytics dashboards to optimize tool availability and workflow.
 

@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: cam-tracking-demo
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: DEMO_MODE
+        value: "true"
+      - key: CAM_DB_PATH
+        value: /tmp/cam-demo.db

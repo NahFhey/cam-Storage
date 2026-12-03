@@ -63,6 +63,8 @@ class ConnectionPool:
             return await self._create_connection()
 
     async def release(self, conn: aiosqlite.Connection):
+        if conn.in_transaction:
+            await conn.rollback()
         try:
             self._pool.put_nowait(conn)
         except asyncio.QueueFull:
@@ -129,6 +131,7 @@ CREATE TABLE IF NOT EXISTS cam_items (
     notes TEXT,
     eol_cycles_expected INTEGER,
     max_material_life REAL DEFAULT 0.375,
+    profile_params TEXT,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (job_id) REFERENCES jobs(id) ON DELETE CASCADE,
     UNIQUE(job_id, set_no, cam_no)
@@ -151,6 +154,8 @@ CREATE TABLE IF NOT EXISTS moves (
     operator TEXT,
     notes TEXT,
     material_removed REAL,
+    batch_id TEXT,
+    undo_state TEXT,
     undone BOOLEAN NOT NULL DEFAULT 0,
     FOREIGN KEY (cam_item_id) REFERENCES cam_items(id) ON DELETE CASCADE
 );
@@ -338,6 +343,9 @@ def ensure_default_admin(conn):
 
 # Columns added after the first release: (table, column, DDL type)
 _ADDED_COLUMNS = [
+    ("cam_items", "profile_params", "TEXT"),
+    ("moves", "batch_id", "TEXT"),
+    ("moves", "undo_state", "TEXT"),
     ("cam_items", "die_position", "TEXT"),
     ("moves", "material_removed", "REAL"),
     ("cam_items", "max_material_life", "REAL DEFAULT 0.375"),

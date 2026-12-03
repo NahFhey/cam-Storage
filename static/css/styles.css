@@ -677,3 +677,69 @@ dialog.dialog[open] { animation: dialog-in 0.16s ease-out; }
 .toolbar { display: flex; gap: 0.75rem; align-items: center; justify-content: flex-end; flex-wrap: wrap; flex: 1 1 420px; }
 .toolbar .search-input-wrap { flex: 1 1 220px; max-width: 340px; }
 #moveCard:focus { outline: none; }
+
+/* Demo and kiosk additions share the existing theme tokens. */
+.segmented button, .toast-action, .toast-close, #tourStart, #demoReset,
+.nav a, .history-toggle { min-height: var(--tap); }
+#tourStart { min-width: var(--tap); }
+.toast-action { border-color: var(--border); border-radius: var(--radius-sm); color: var(--shell-text); }
+.entry-purpose { color: var(--text-2); margin: 0 0 0.5rem; }
+.profile-preview { width: 160px; height: 120px; flex: 0 0 160px; padding: 0; border: 0;
+    background: var(--surface-2); border-radius: var(--radius); overflow: hidden; cursor: pointer; }
+.cam-profile { display: block; max-width: 100%; }
+.profile-dialog { width: 480px; max-width: calc(100vw - 2rem); }
+.profile-large svg { width: 100%; height: auto; }
+.set-profiles { display: flex; gap: 0.4rem; flex-wrap: wrap; margin-top: 0.25rem; }
+.set-profiles > span { display: flex; flex-direction: column; align-items: center; color: var(--text-2); }
+.set-profiles small { font-size: 0.75rem; }
+.cam-btn small { color: var(--muted); font-size: 0.75rem; }
+.bump-banner { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.5rem 1rem;
+    border-radius: var(--radius); background: var(--warning-soft); color: var(--warning); }
+#setLocations:empty { display: none; }
+#setLocations { margin-top: 0.5rem; }
+.history-toggle { display: flex; align-items: center; color: var(--primary); cursor: pointer; font-weight: 600; }
+.has-tool #moveCard { padding: 1rem; }
+.has-tool #moveCard .tool-title { font-size: 1.45rem; }
+.has-tool #moveCard .tool-header { flex-wrap: nowrap; gap: 0.65rem; }
+.has-tool #moveCard .tool-header > :first-child { flex: 1; min-width: 0; }
+.has-tool .life-line { margin-top: 0.25rem; }
+.has-tool #lifeInfo > div { margin-top: 0.25rem !important; }
+.has-tool .tool-meta { margin-top: 0.25rem; gap: 0.25rem; }
+.has-tool .entry-layout > section > .card:first-child { padding: 0.75rem 1rem; }
+.has-tool #historyBlock { margin-top: 0.25rem; }
+.demo-landing { max-width: 760px; margin: 8vh auto; }
+.demo-landing p { color: var(--text-2); margin: 1rem 0 1.5rem; font-size: 1.15rem; }
+.demo-landing .row { gap: 1rem; }
+.demo-landing h1 { font-size: 2.2rem; }
+.tour-layer { position: fixed; inset: 0; z-index: 90; pointer-events: none; }
+.tour-shade { position: fixed; background: var(--shell); opacity: 0.72; pointer-events: auto; }
+.tour-spot { position: fixed; border-radius: var(--radius); outline: 3px solid var(--focus); pointer-events: none; }
+.tour-callout { position: fixed; width: min(420px, calc(100vw - 2rem)); padding: 1.25rem; pointer-events: auto;
+    border-radius: var(--radius-lg); background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg); }
+.tour-callout p { margin: 0.5rem 0 1rem; color: var(--text-2); }
+.tour-callout .row { justify-content: space-between; gap: 0.5rem; }
+.tour-callout .btn { min-height: var(--tap); }
+.tour-counter { display: block; margin-bottom: 0.35rem; color: var(--muted); }
+@media (min-width: 1100px) {
+    .has-tool .page { padding-top: 0.65rem; }
+    .has-tool .entry-layout { grid-template-columns: minmax(0, 1fr) 290px; }
+    .has-tool .tool-card .station-btn { padding: 0.75rem; }
+    .has-tool .entry-purpose { font-size: 0.9rem; }
+}
+@media (max-width: 1300px) {
+    .topbar { gap: 0.5rem; }
+    .nav a { padding: 0 0.6rem; }
+    .user-chip { display: none; }
+}
+@media (max-width: 700px) {
+    .has-tool #moveCard .tool-header { flex-wrap: wrap; }
+    .has-tool #moveCard .tool-title { font-size: 1.2rem; }
+}
+@media (min-width: 1100px) {
+    .has-tool .entry-layout > .stack-v > .card { margin-top: 0; }
+    .has-tool .input-hero { min-height: 64px; height: 64px; }
+    .has-tool #lookupBtn { min-height: 64px; }
+    .has-tool #lifeInfo .inline-alert { padding: 0.5rem 0.75rem; }
+}
+#hotList tr[data-job] { height: var(--tap); }
+.dialog .input { min-height: var(--tap); }

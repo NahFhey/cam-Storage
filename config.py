@@ -5,6 +5,7 @@ import os
 
 # Database settings
 DATABASE_PATH = os.getenv("CAM_DB_PATH", "./cam_tracking.db")
+DEMO_MODE = os.getenv("DEMO_MODE", "false").lower() == "true"
 
 # Application settings
 AUTO_BUMP_ENABLED = os.getenv("AUTO_BUMP_ENABLED", "false").lower() == "true"

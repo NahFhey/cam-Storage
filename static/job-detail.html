@@ -8,6 +8,7 @@
     <script src="/static/js/ui.js"></script>
     <script src="/static/js/api.js"></script>
     <script src="/static/js/layout.js"></script>
+    <script src="/static/js/profile.js"></script>
 </head>
 <body data-page="job">
     <main class="page">
@@ -50,7 +51,7 @@
             else location.href = '/static/hot-list.html';
         });
         document.getElementById('lifeLegend').innerHTML =
-            '<span><i style="background:var(--success)"></i>Under 70%</span><span><i style="background:var(--warning)"></i>70–89%</span><span><i style="background:var(--danger)"></i>90%+ used</span>';
+            '<span><i style="background:var(--success)"></i>Over 30% left</span><span><i style="background:var(--warning)"></i>11–30% left</span><span><i style="background:var(--danger)"></i>10% or less left</span>';
 
         function fail(message) {
             document.getElementById('jobTitle').textContent = 'Job not available';
@@ -99,8 +100,8 @@
             var statsById = {};
             stats.forEach(function (s) { statsById[s.cam_item_id] = s; });
             var html = '<div class="table-wrap"><table class="table"><thead><tr>' +
-                '<th>Set</th><th>Cam</th><th>Station</th><th class="num">Sharpenings</th><th class="num">Last removed</th>' +
-                '<th class="num">Avg removed</th><th class="num">This life</th><th class="num">Remaining</th><th>Life used</th><th>Notes</th>' +
+                '<th>Set</th><th>Cam</th><th>Profile</th><th>Station</th><th class="num">Sharpenings</th><th class="num">Last removed</th>' +
+                '<th class="num">Avg removed</th><th class="num">This life</th><th class="num">Remaining</th><th>Material left</th><th>Notes</th>' +
                 '</tr></thead><tbody>';
             var prevSet = null;
             cams.forEach(function (cam) {
@@ -112,13 +113,14 @@
                     '<td class="nowrap">' + (newSet ? '<strong>Set ' + cam.set_no + '</strong>' : '') + '</td>' +
                     '<td class="nowrap"><a href="/static/index.html?q=' + encodeURIComponent(job.s_number + '-' + cam.set_no + '-' + cam.cam_no) + '" title="Move this tool">Cam ' + cam.cam_no + '</a>' +
                     (cam.die_position ? ' <span class="muted" style="font-size:0.82rem">' + U.esc(U.capitalize(cam.die_position)) + '</span>' : '') + '</td>' +
+                    '<td>' + CamProfile.svg(cam, {width:48,height:48}) + '</td>' +
                     '<td>' + U.stationBadge(cam.status_station) + '</td>' +
                     '<td class="num">' + (s.sharpen_count || 0) + '</td>' +
                     '<td class="num">' + U.inches(s.last_material_removed) + '</td>' +
                     '<td class="num">' + U.inches(s.avg_material_removed) + '</td>' +
                     '<td class="num">' + (s.lifespan_material_removed ? U.inches(s.lifespan_material_removed) : '—') + '</td>' +
                     '<td class="num"' + (low ? ' style="color:var(--danger);font-weight:700"' : '') + '>' + U.inches(s.material_remaining) + '</td>' +
-                    '<td>' + U.meter(s.percent_life_used || 0) + '</td>' +
+                    '<td>' + U.meter(100 - (s.percent_life_used || 0), true) + '</td>' +
                     '<td class="muted">' + (cam.notes ? U.esc(cam.notes) : '—') + '</td></tr>';
             });
             container.innerHTML = html + '</tbody></table></div>';

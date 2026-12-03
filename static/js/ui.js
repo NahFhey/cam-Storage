@@ -49,7 +49,7 @@
         play: '<circle cx="12" cy="12" r="10"/><path d="m10 8 6 4-6 4V8z"/>',
         sharpen: '<path d="m14 4 6 6M4 20l9.5-9.5M11 7l6 6M16 2l6 6-9 9-6-6 9-9z"/>',
         archive: '<rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4"/>',
-        refill: '<path d="M12 2.7 5.6 9.1a9 9 0 1 0 12.8 0L12 2.7z"/>',
+        refill: '<path d="M10 7h6v7l-6 4V7zM13 10v3"/><path d="M5 9a8 8 0 0 1 14-3l2 2M21 4v4h-4M19 15a8 8 0 0 1-14 3l-2-2M3 20v-4h4"/>',
         list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
         briefcase: '<rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>',
         database: '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5M3 12c0 1.7 4 3 9 3s9-1.3 9-3"/>',
@@ -70,9 +70,9 @@
     var STATIONS = ['active', 'sharpen', 'cabinet', 'refill'];
     var STATION_META = {
         active: { label: 'Active', icon: 'play', hint: 'In use on the floor' },
-        sharpen: { label: 'Sharpen', icon: 'sharpen', hint: 'Needs sharpening' },
-        cabinet: { label: 'Cabinet', icon: 'archive', hint: 'Ready for use' },
-        refill: { label: 'Refill', icon: 'refill', hint: 'Needs grinding' },
+        sharpen: { label: 'Sharpen', icon: 'sharpen', hint: 'Dull steels: sharpen and shim' },
+        cabinet: { label: 'Cabinet', icon: 'archive', hint: 'Sharpened, ready for use' },
+        refill: { label: 'Refill', icon: 'refill', hint: 'End of life: new steels, re-burn profile' },
         new: { label: 'New', icon: 'plus', hint: '' }
     };
     var PRIORITIES = ['low', 'medium', 'high', 'urgent', 'top'];
@@ -123,10 +123,11 @@
         return pct >= 90 ? 'is-danger' : pct >= 70 ? 'is-warn' : '';
     }
 
-    function meter(pct) {
-        pct = Number(pct) || 0;
-        return '<div class="meter" title="' + pct.toFixed(1) + '% of material life used">' +
-            '<div class="meter-track"><div class="meter-fill ' + lifeSeverity(pct) + '" style="width:' +
+    function meter(pct, remaining) {
+        pct = Math.min(100, Math.max(0, Number(pct) || 0));
+        var used = remaining ? 100 - pct : pct;
+        return '<div class="meter" title="' + pct.toFixed(1) + (remaining ? '% material left' : '% of material life used') + '">' +
+            '<div class="meter-track"><div class="meter-fill ' + lifeSeverity(used) + '" style="width:' +
             Math.min(Math.max(pct, 0), 100) + '%"></div></div><span class="meter-value">' + pct.toFixed(0) + '%</span></div>';
     }
 
@@ -196,9 +197,9 @@
 
     function hoursLabel(hours) {
         if (hours === null || hours === undefined) return '—';
-        if (hours < 1) return Math.round(hours * 60) + 'm';
-        if (hours < 48) return hours.toFixed(1) + 'h';
-        return (hours / 24).toFixed(1) + 'd';
+        if (hours < 1) return Math.round(hours * 60) + ' min';
+        if (hours < 48) return Number(hours.toFixed(1)) + ' h';
+        return Number((hours / 24).toFixed(1)) + ' d';
     }
 
     // ========== Toasts ==========
@@ -249,7 +250,7 @@
         var region = toastRegion();
         region.appendChild(el);
         while (region.children.length > 3) region.firstChild.remove();
-        timer = setTimeout(dismiss, options.duration || (type === 'error' ? 7000 : options.action ? 8000 : 4000));
+        timer = setTimeout(dismiss, options.duration || (type === 'error' ? 7000 : options.action ? 15000 : 4000));
         return dismiss;
     }
 
@@ -388,18 +389,21 @@
         });
         function onKey(e) {
             if (opts.isActive && !opts.isActive()) return;
+            if (opts.capture && (e.key.length === 1 || ['Backspace', 'Delete', 'Enter'].indexOf(e.key) >= 0)) {
+                e.preventDefault(); e.stopImmediatePropagation();
+            }
             if (e.ctrlKey || e.metaKey || e.altKey) return;
             if (/^[0-9]$/.test(e.key)) { e.preventDefault(); press(e.key); }
             else if (e.key === 'Backspace') { e.preventDefault(); press('back'); }
             else if (e.key === 'Delete') { e.preventDefault(); press('clear'); }
             else if (e.key === 'Enter' && opts.onEnter) { e.preventDefault(); opts.onEnter(); }
         }
-        document.addEventListener('keydown', onKey);
+        document.addEventListener('keydown', onKey, !!opts.capture);
         opts.onChange(digits);
         return {
             get: function () { return digits; },
             reset: function () { set(''); },
-            destroy: function () { document.removeEventListener('keydown', onKey); }
+            destroy: function () { document.removeEventListener('keydown', onKey, !!opts.capture); }
         };
     }
 

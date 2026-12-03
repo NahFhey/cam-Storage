@@ -1,5 +1,8 @@
 """Login/logout and user management."""
 import logging
+import secrets
+
+import config
 
 import aiosqlite
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -43,6 +46,19 @@ async def login(request: Request, login_req: LoginRequest, db: aiosqlite.Connect
     raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid PIN")
 
 
+@router.post("/auth/demo-login")
+async def demo_login(db: aiosqlite.Connection = Depends(get_db)):
+    if not config.DEMO_MODE:
+        raise HTTPException(status_code=404, detail="Not found")
+    user = await fetch_one(db, "SELECT id, username, display_name, role FROM users WHERE username = 'demo'")
+    if not user:
+        await db.execute("INSERT INTO users (username, display_name, pin_hash, role) VALUES ('demo', 'Demo visitor', ?, 'admin')",
+                         (hash_pin(secrets.token_hex(20)),))
+        await db.commit()
+        user = await fetch_one(db, "SELECT id, username, display_name, role FROM users WHERE username = 'demo'")
+    return {"token": await create_session(db, user), "user": user}
+
+
 @router.post("/auth/logout")
 async def logout(request: Request, db: aiosqlite.Connection = Depends(get_db)):
     """Log out and invalidate the session."""
@@ -71,6 +87,8 @@ async def list_users(admin: dict = Depends(get_admin_user), db: aiosqlite.Connec
 @router.post("/users")
 async def create_user(user_data: UserCreate, admin: dict = Depends(get_admin_user),
                       db: aiosqlite.Connection = Depends(get_db)):
+    if config.DEMO_MODE:
+        raise HTTPException(status_code=403, detail="Disabled in the demo")
     if await _pin_in_use(db, user_data.pin):
         raise HTTPException(status_code=400, detail="This PIN is already in use by another user")
 
@@ -96,6 +114,9 @@ async def create_user(user_data: UserCreate, admin: dict = Depends(get_admin_use
 @router.patch("/users/{user_id}")
 async def update_user(user_id: int, user_data: UserUpdate, admin: dict = Depends(get_admin_user),
                       db: aiosqlite.Connection = Depends(get_db)):
+    if config.DEMO_MODE and any(value is not None for value in
+                                (user_data.pin, user_data.role, user_data.active)):
+        raise HTTPException(status_code=403, detail="Disabled in the demo")
     await require_one(db, "SELECT id FROM users WHERE id = ?", (user_id,), "User not found")
 
     fields = user_data.model_dump(exclude_none=True, exclude={"pin", "active"})
@@ -120,6 +141,8 @@ async def update_user(user_id: int, user_data: UserUpdate, admin: dict = Depends
 async def delete_user(user_id: int, admin: dict = Depends(get_admin_user),
                       db: aiosqlite.Connection = Depends(get_db)):
     """Deactivate a user (soft delete) and end their sessions."""
+    if config.DEMO_MODE:
+        raise HTTPException(status_code=403, detail="Disabled in the demo")
     if admin["user_id"] == user_id:
         raise HTTPException(status_code=400, detail="Cannot deactivate your own account")
 

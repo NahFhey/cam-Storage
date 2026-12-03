@@ -7,7 +7,7 @@ import tempfile
 from datetime import datetime
 
 import aiosqlite
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, Request
 from fastapi.responses import FileResponse, JSONResponse
 
 import config
@@ -58,7 +58,8 @@ async def _read_config(db) -> dict:
     default_life = await get_config_value('default_material_life', str(config.DEFAULT_MATERIAL_LIFE), db=db)
     return {
         "auto_bump_enabled": auto_bump.lower() == 'true',
-        "default_material_life": float(default_life)
+        "default_material_life": float(default_life),
+        "demo_mode": config.DEMO_MODE
     }
 
 
@@ -70,6 +71,8 @@ async def get_config(db: aiosqlite.Connection = Depends(get_db)):
 @router.patch("/api/config")
 async def update_config(config_update: ConfigUpdate, db: aiosqlite.Connection = Depends(get_db),
                         admin_user: dict = Depends(get_admin_user)):
+    if config.DEMO_MODE and config_update.default_material_life is not None:
+        raise HTTPException(status_code=403, detail="Disabled in the demo")
     if config_update.auto_bump_enabled is not None:
         await set_config_value('auto_bump_enabled', 'true' if config_update.auto_bump_enabled else 'false', db=db)
     if config_update.default_material_life is not None:
@@ -169,6 +172,8 @@ async def export_priority_changes_csv(admin_user: dict = Depends(get_admin_user)
 @router.get("/api/export/database")
 async def export_database(admin_user: dict = Depends(get_admin_user)):
     """Download the SQLite database file."""
+    if config.DEMO_MODE:
+        raise HTTPException(status_code=403, detail="Disabled in the demo")
     return FileResponse(config.DATABASE_PATH, media_type="application/octet-stream",
                         filename="cam_tracking_backup.db")
 
@@ -193,6 +198,8 @@ def _inspect_database(path: str) -> dict:
 @router.post("/api/import/database")
 async def import_database(file: UploadFile = File(...), admin_user: dict = Depends(get_admin_user)):
     """Replace ALL data with an uploaded SQLite database (the current file is backed up first)."""
+    if config.DEMO_MODE:
+        raise HTTPException(status_code=403, detail="Disabled in the demo")
     if not file.filename.endswith(('.db', '.sqlite', '.sqlite3')):
         raise HTTPException(status_code=400,
                             detail="Invalid file type. Must be a SQLite database file (.db, .sqlite, or .sqlite3)")
@@ -240,3 +247,19 @@ async def import_database(file: UploadFile = File(...), admin_user: dict = Depen
         "backup_created": backup_path if os.path.exists(backup_path) else None,
         **counts
     }
+
+
+async def demo_admin(request: Request, db: aiosqlite.Connection = Depends(get_db)):
+    if not config.DEMO_MODE:
+        raise HTTPException(status_code=404, detail="Not found")
+    return await get_admin_user(await get_current_user(request, db))
+
+
+@router.post("/api/demo/reset")
+async def reset_demo(admin: dict = Depends(demo_admin)):
+    if not config.DEMO_MODE:
+        raise HTTPException(status_code=404, detail="Not found")
+    from seed_demo import seed_demo
+    seed_demo(config.DATABASE_PATH)
+    cache.invalidate()
+    return {"success": True, "message": "Demo reset; sign in again"}
