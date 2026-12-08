@@ -47,10 +47,10 @@
 
         async function run() {
             var q = input.value.trim();
+            var mine = ++seq;
             var url = q ? '?q=' + encodeURIComponent(q) : location.pathname;
             history.replaceState(null, '', url);
             if (!q) { intro(); return; }
-            var mine = ++seq;
             results.innerHTML = '<div class="card"><div class="skeleton" style="height:2.5rem;margin-bottom:0.75rem"></div><div class="skeleton" style="height:2.5rem"></div></div>';
             try {
                 var data = await API.search(q);
@@ -65,18 +65,34 @@
             if (!data.jobs.length && !data.cam_items.length) {
                 results.innerHTML = '<div class="card">' + U.emptyState('search', 'No matches for “' + data.query + '”',
                     'Check the number, or search by part of the job title.') + '</div>';
+                if (data.suggestions && data.suggestions.length) {
+                    results.innerHTML += '<div class="card"><div class="card-header"><div class="card-title">Did you mean</div></div>' +
+                        '<div class="row">' + data.suggestions.map(function (j) {
+                            return '<button type="button" class="btn btn-lg" data-search="' + U.esc(j.s_number) + '">' +
+                                U.toolId(j.s_number) + (j.title ? '<span>' + U.esc(j.title) + '</span>' : '') + '</button>';
+                        }).join('') + '</div></div>';
+                    results.querySelectorAll('[data-search]').forEach(function (btn) {
+                        btn.addEventListener('click', function (e) {
+                            e.stopPropagation();
+                            input.value = btn.dataset.search;
+                            run();
+                        });
+                    });
+                }
                 return;
             }
             var html = '';
             if (data.jobs.length) {
                 html += '<div class="card"><div class="card-header"><div class="card-title">' + U.icon('briefcase') +
                     'Jobs <span class="badge">' + data.jobs.length + '</span></div></div>' +
-                    '<div class="table-wrap"><table class="table"><thead><tr><th>Job</th><th>Priority Level</th><th>Created</th><th></th></tr></thead><tbody>' +
+                    '<div class="table-wrap"><table class="table"><thead><tr><th>Job</th><th>Priority Level</th><th>Created</th><th class="text-right">Actions</th></tr></thead><tbody>' +
                     data.jobs.map(function (j) {
-                        return '<tr class="is-clickable" data-href="/static/job-detail.html?id=' + j.id + '"><td>' + U.toolId(j.s_number) +
+                        var jobUrl = '/static/job-detail.html?id=' + encodeURIComponent(j.id);
+                        return '<tr class="is-clickable" data-href="' + U.esc(jobUrl) + '"><td>' + U.toolId(j.s_number) +
                             (j.title ? '<div class="muted" style="font-size:0.88rem">' + U.esc(j.title) + '</div>' : '') + '</td>' +
                             '<td>' + U.priorityBadge(j.priority_level) + '</td><td class="nowrap">' + U.formatDate(j.created_at) + '</td>' +
-                            '<td class="text-right muted">' + U.icon('chevronRight') + '</td></tr>';
+                            '<td class="text-right nowrap"><a class="btn btn-primary" href="/static/index.html?q=' + U.esc(encodeURIComponent(j.s_number)) + '">Move tools</a> ' +
+                            '<a class="btn" href="' + U.esc(jobUrl) + '">Open job</a></td></tr>';
                     }).join('') + '</tbody></table></div></div>';
             }
             if (data.cam_items.length) {
@@ -87,11 +103,14 @@
                         var entry = c.s_number + '-' + c.set_no + '-' + c.cam_no;
                         return '<tr><td>' + U.toolId(c.s_number, c.set_no, c.cam_no) + '</td><td>' + U.stationBadge(c.status_station) + '</td>' +
                             '<td class="nowrap" title="' + U.esc(U.formatDateTime(c.status_updated_at)) + '">' + U.timeAgo(c.status_updated_at) + '</td>' +
-                            '<td class="text-right nowrap"><a class="btn btn-sm btn-primary" href="/static/index.html?q=' + encodeURIComponent(entry) + '">Move</a> ' +
-                            '<a class="btn btn-sm" href="/static/job-detail.html?id=' + c.job_id + '">Job</a></td></tr>';
+                            '<td class="text-right nowrap"><a class="btn btn-primary" href="/static/index.html?q=' + U.esc(encodeURIComponent(entry)) + '">Move</a> ' +
+                            '<a class="btn" href="/static/job-detail.html?id=' + U.esc(encodeURIComponent(c.job_id)) + '">Job</a></td></tr>';
                     }).join('') + '</tbody></table></div></div>';
             }
             results.innerHTML = html;
+            results.querySelectorAll('td a').forEach(function (a) {
+                a.addEventListener('click', function (e) { e.stopPropagation(); });
+            });
             results.querySelectorAll('tr[data-href]').forEach(function (tr) {
                 tr.addEventListener('click', function () { location.href = tr.dataset.href; });
             });

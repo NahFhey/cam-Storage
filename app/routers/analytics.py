@@ -1,5 +1,6 @@
 """Search and read-only analytics."""
 import logging
+import re
 
 import aiosqlite
 from fastapi import APIRouter, Depends, Request
@@ -9,7 +10,7 @@ from app.limiter import limiter
 from app.utils import JOB_COLUMNS, fetch_all, fetch_one
 from business_logic import get_tool_stats
 from database import get_db
-from entry_parser import resolve_entry
+from entry_parser import parse_manual_entry, resolve_entry
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api")
@@ -18,22 +19,68 @@ router = APIRouter(prefix="/api")
 RECENT_MOVES = "undone = 0 AND moved_at >= datetime('now', '-' || ? || ' days')"
 
 
+def _edit_distance(left: str, right: str) -> int:
+    """Levenshtein distance using one row of storage."""
+    if len(left) < len(right):
+        left, right = right, left
+    previous = list(range(len(right) + 1))
+    for i, a in enumerate(left, 1):
+        current = [i]
+        for j, b in enumerate(right, 1):
+            current.append(min(current[-1] + 1, previous[j] + 1,
+                               previous[j - 1] + (a != b)))
+        previous = current
+    return previous[-1]
+
+
+def _suggest_jobs(query: str, jobs: list) -> list:
+    try:
+        digits = parse_manual_entry(query).s_number
+    except ValueError:
+        digits = None
+    words = re.findall(r"[^\W\d_]+", query.casefold()) if digits is None else []
+    ranked = []
+    for job in jobs:
+        number = job['s_number'].removeprefix('S').removeprefix('s')
+        if digits is not None:
+            distance = _edit_distance(digits, number)
+            prefix = 0
+            for a, b in zip(digits, number):
+                if a != b:
+                    break
+                prefix += 1
+            if distance > 2 and prefix < 3:
+                continue
+            score = (distance, -prefix)
+        else:
+            matches = []
+            for word in words:
+                for title_word in re.findall(r"[^\W\d_]+", (job['title'] or '').casefold()):
+                    if title_word.startswith(word):
+                        matches.append((0, len(title_word) - len(word)))
+                    elif len(word) >= 4:
+                        distance = _edit_distance(word, title_word)
+                        if distance <= (1 if len(word) == 4 else 2):
+                            matches.append((distance, abs(len(title_word) - len(word))))
+            if not matches:
+                continue
+            score = min(matches)
+        ranked.append((score, number, job['id'], job))
+    return [job for _, _, _, job in sorted(ranked)[:5]]
+
+
 @router.get("/search")
 @limiter.limit("100/minute")
 async def search(request: Request, q: str, db: aiosqlite.Connection = Depends(get_db)):
     """Search jobs by S-number/title and tools by any entry format (e.g. 1793-1-2)."""
-    q_stripped = q.upper().strip().lstrip('S')
-    jobs = await fetch_all(
-        db,
-        f"""SELECT {JOB_COLUMNS} FROM jobs
-            WHERE s_number LIKE ? OR s_number LIKE ? OR title LIKE ?
-            ORDER BY s_number""",
-        (f"%{q}%", f"%{q_stripped}%", f"%{q}%")
-    )
-
+    query = q.strip()
+    if not query:
+        return {"query": q, "jobs": [], "cam_items": [], "suggestions": []}
+    job_id = None
     cam_items = []
     try:
         result = await resolve_entry(db, q)
+        job_id = result.get('job', {}).get('id')
         if result['status'] == 'exact':
             cam_items = [result['cam_item']]
         elif result['status'] == 'multiple':
@@ -41,10 +88,22 @@ async def search(request: Request, q: str, db: aiosqlite.Connection = Depends(ge
         # Tools all belong to the resolved job; include its S-number for display
         for cam in cam_items:
             cam['s_number'] = result['job']['s_number']
-    except Exception as e:
-        logger.debug(f"Entry parsing failed for search query '{q}': {e}")
+    except (ValueError, OverflowError) as e:
+        logger.debug("Entry parsing failed for search query %r: %s", q, e)
 
-    return {"query": q, "jobs": jobs, "cam_items": cam_items}
+    q_stripped = query[1:] if query[:1].lower() == 's' else query
+    jobs = await fetch_all(
+        db,
+        f"""SELECT {JOB_COLUMNS} FROM jobs
+            WHERE id = ? OR s_number LIKE ? OR s_number LIKE ? OR title LIKE ?
+            ORDER BY s_number""",
+        (job_id, f"%{query}%", f"%{q_stripped or query}%", f"%{query}%")
+    )
+    suggestions = []
+    if not jobs and not cam_items:
+        suggestions = _suggest_jobs(query, await fetch_all(db, "SELECT id, s_number, title FROM jobs"))
+
+    return {"query": q, "jobs": jobs, "cam_items": cam_items, "suggestions": suggestions}
 
 
 @router.get("/analytics/station-counts")
