@@ -1,4 +1,4 @@
-"""Admin score adjustments, ranked Top 5, audit semantics and legacy migration."""
+"""Admin score adjustments, initial Top 5 seeding, audit semantics and migration."""
 import sqlite3
 
 import pytest
@@ -71,14 +71,15 @@ def test_rank_job_treats_null_modifier_as_zero():
     assert_breakdown(item)
 
 
-def test_top5_highest_scores_ties_and_candidates(client, auth_headers, ranked_shop):
+def test_top5_seed_highest_scores_ties_and_candidates(client, auth_headers, ranked_shop):
     response = client.get('/api/top5', headers=auth_headers)
     assert response.status_code == 200
     data = response.json()
     ids = ranked_shop
     assert [j['job_id'] for j in data['top5']] == [ids[1], ids[0], ids[2], ids[3], ids[4]]
     assert [j['priority_score'] for j in data['top5']] == [90, 90, 65, 54, 42]
-    assert set(data) == {'top5', 'candidates'}
+    assert set(data) == {'top5', 'candidates', 'set_by', 'set_at'}
+    assert data['set_by'] is None and data['set_at'] is None
     assert [j['job_id'] for j in data['candidates']] == [ids[1], ids[0], ids[2], ids[3], ids[4], ids[5], ids[6], ids[7]]
     for item in data['top5']:
         assert isinstance(item['priority_modifier'], int)
@@ -140,6 +141,7 @@ def test_modifier_unknown_job(client, auth_headers):
 @pytest.mark.parametrize('source', ['top5', 'all_jobs'])
 def test_modifier_records_history_noop_and_changes_rank(client, auth_headers, ranked_shop, test_db_path, source):
     job = ranked_shop[5]
+    stored = client.get('/api/top5', headers=auth_headers).json()['top5']
     before = client.get('/api/hot-list').json()
     response = client.put(f'/api/jobs/{job}/priority-modifier', headers=auth_headers,
                           json={'priority_modifier': 100, 'reason': '  Customer expedite  ', 'source': source})
@@ -147,7 +149,7 @@ def test_modifier_records_history_noop_and_changes_rank(client, auth_headers, ra
     assert response.json() == {'success': True, 'changed': True, 'job_id': job, 'old': 30, 'new': 100}
     assert client.get(f'/api/jobs/{job}').json()['job']['priority_modifier'] == 100
     assert next(j for j in client.get('/api/jobs').json()['items'] if j['id'] == job)['priority_modifier'] == 100
-    assert client.get('/api/top5', headers=auth_headers).json()['top5'][0]['job_id'] == job
+    assert client.get('/api/top5', headers=auth_headers).json()['top5'] == stored
     after = client.get('/api/hot-list').json()
     assert after[0]['job_id'] == job and after != before
     assert 'priority_modifier' not in after[0] and 'score_breakdown' not in after[0]
@@ -226,7 +228,7 @@ def test_old_schema_migration_is_idempotent(tmp_path):
         assert db.execute('SELECT kind, old_priority, new_priority FROM priority_changes').fetchall() == [('level', 'low', 'high')]
 
 
-async def test_demo_modifiers_change_top5_and_match_history(test_db, test_db_path):
+async def test_demo_modifiers_change_seed_ranking_and_match_history(test_db, test_db_path):
     from seed_demo import seed_demo
 
     seed_demo(test_db_path)

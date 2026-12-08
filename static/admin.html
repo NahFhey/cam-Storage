@@ -95,7 +95,8 @@
                 <div class="card-header">
                     <div>
                         <div class="card-title">Top 5 priority jobs</div>
-                        <div class="card-subtitle">Score = level + modifier + automatic boosts. The Top 5 are the five highest-scoring jobs that are not stopped. A stopped line (+1000) is handled on the Hot List.</div>
+                        <div id="top5SetBy" class="muted"></div>
+                        <div class="card-subtitle">The Top 5 is the admin’s list for the day, in the admin’s order. The modifier feeds each job’s Hot List score. Scores and stopped lines do not change the Top 5.</div>
                     </div>
                     <div class="row">
                         <button type="button" class="btn" id="setTop5Btn">Set Top 5</button>
@@ -570,6 +571,8 @@
             try {
                 var data = await API.top5();
                 rankedJobs = data.top5;
+                document.getElementById('top5SetBy').textContent = data.set_by === null ? '' :
+                    'Set by ' + data.set_by + ' at ' + U.formatDateTime(data.set_at);
                 renderTop5();
             } catch (err) {
                 document.getElementById('top5Table').innerHTML = U.inlineAlert(err.message, 'error');
@@ -587,14 +590,13 @@
 
         function renderTop5() {
             var el = document.getElementById('top5Table');
-            if (!rankedJobs.length) {
-                el.innerHTML = U.emptyState('trophy', 'No jobs yet');
-                return;
-            }
             el.innerHTML = '<div class="table-wrap"><table class="table"><thead><tr><th>#</th><th>Job</th><th>Priority</th>' +
                 '<th>Score breakdown</th><th class="num">Score</th><th>Modifier</th></tr></thead><tbody>' +
-                rankedJobs.map(function (j, i) {
-                    return '<tr><td><span class="rank">' + (i + 1) + '</span></td>' +
+                Array.from({ length: 5 }, function (_, i) {
+                    var j = rankedJobs[i];
+                    if (!j) return '<tr><td><span class="rank">' + (i + 1) + '</span></td>' +
+                        '<td colspan="5" class="muted">Not set</td></tr>';
+                    return '<tr><td><span class="rank">' + j.slot + '</span></td>' +
                         '<td><a href="/static/job-detail.html?id=' + j.job_id + '">' + U.toolId(j.s_number) + '</a>' +
                         (j.title ? '<div class="muted">' + esc(j.title) + '</div>' : '') + '</td>' +
                         '<td>' + U.priorityBadge(j.priority_level) + '</td>' +
@@ -609,21 +611,21 @@
             button.disabled = true;
             try {
                 var data = await API.top5();
-                if (!data.top5.length) { U.toast('No jobs yet'); return; }
-                var rows = data.top5.map(function (job) { return { job: job }; });
+                var rows = Array.from({ length: 5 }, function (_, i) { return { job: data.top5[i] || null }; });
                 var original = new Map(data.candidates.map(function (job) { return [job.job_id, job.priority_modifier]; }));
                 var result = await U.openDialog({
                     title: 'Set Top 5', wide: true, confirmLabel: 'Save',
-                    text: 'Type a job number or title to swap a job. The new job takes the row’s modifier. Removed jobs go to 0. Scores determine the final order.',
+                    text: 'Type a job number or title to swap a job. Row 1 is #1; the order you set is the Top 5 order. The new job takes the row’s modifier. Swapped-out jobs go to 0.',
                     body: rows.map(function (row, i) {
                         return '<div class="top5-row"><span class="rank">' + (i + 1) + '</span>' +
                             '<div class="field top5-job"><label class="field-label" for="top5Job' + i + '">Job</label>' +
                             '<input id="top5Job' + i + '" class="input" role="combobox" aria-autocomplete="list" aria-expanded="false"' +
-                            ' aria-controls="top5Options' + i + '" autocomplete="off" value="' + esc(jobLabel(row.job)) + '">' +
+                            ' aria-controls="top5Options' + i + '" autocomplete="off" placeholder="Not set" value="' + esc(jobLabel(row.job)) + '">' +
                             '<div id="top5Options' + i + '" class="top5-options hidden" role="listbox" aria-label="Jobs for row ' + (i + 1) + '"></div></div>' +
                             '<div class="field"><label class="field-label" for="top5Modifier' + i + '">Modifier</label>' +
                             '<input id="top5Modifier' + i + '" class="input modifier-input" type="number" min="0" max="100" step="1" required' +
-                            ' value="' + row.job.priority_modifier + '"></div></div>';
+                            ' value="' + (row.job ? row.job.priority_modifier : 0) + '"></div>' +
+                            '<button type="button" class="btn btn-sm" id="top5Clear' + i + '" aria-label="Clear row ' + (i + 1) + '">Clear</button></div>';
                     }).join(''),
                     onOpen: function (dialog) {
                         rows.forEach(function (row, i) { bindTop5Picker(dialog, row, rows, data.candidates, i); });
@@ -632,24 +634,31 @@
                         var modifiers = rows.map(function (row, i) { return dialog.querySelector('#top5Modifier' + i); });
                         if (!modifiers.every(function (input) { return input.reportValidity(); })) throw new Error('Use whole-number modifiers from 0 to 100');
                         var picks = rows.map(function (row, i) {
-                            return { job_id: row.job.job_id, priority_modifier: Number(modifiers[i].value) };
-                        });
-                        var removed = data.top5.filter(function (job) {
+                            return row.job ? { job_id: row.job.job_id, priority_modifier: Number(modifiers[i].value) } : null;
+                        }).filter(function (pick) { return pick !== null; });
+                        var dropped = data.top5.filter(function (job) {
                             return !picks.some(function (pick) { return pick.job_id === job.job_id; });
                         }).map(function (job) { return job.job_id; });
-                        var changed = picks.some(function (pick) { return original.get(pick.job_id) !== pick.priority_modifier; }) ||
-                            removed.some(function (id) { return original.get(id) !== 0; });
-                        if (!changed) return { unchanged: true };
+                        var modifierChanged = picks.some(function (pick) { return original.get(pick.job_id) !== pick.priority_modifier; }) ||
+                            dropped.some(function (id) { return original.get(id) !== 0; });
+                        var listChanged = picks.length !== data.top5.length || picks.some(function (pick, i) {
+                            return !data.top5[i] || pick.job_id !== data.top5[i].job_id;
+                        });
+                        if (!modifierChanged && !listChanged) return { unchanged: true };
                         var actions = dialog.querySelectorAll('.dialog-actions button');
                         actions.forEach(function (action) { action.disabled = true; });
                         try {
-                            var reason = await U.promptDialog('Save Top 5 changes?', {
-                                label: 'Reason (recorded for every modifier change)', placeholder: 'e.g. Customer schedule',
-                                confirmLabel: 'Save Top 5', requiredMessage: 'A reason is required'
-                            });
-                            // Rejecting with an empty message keeps this dialog and its edits open.
-                            if (reason === null) throw new Error('');
-                            return await API.setTop5({ rows: picks, removed: removed, reason: reason });
+                            var body = { rows: picks };
+                            if (modifierChanged) {
+                                var reason = await U.promptDialog('Save Top 5 changes?', {
+                                    label: 'Reason (recorded for every modifier change)', placeholder: 'e.g. Customer schedule',
+                                    confirmLabel: 'Save Top 5', requiredMessage: 'A reason is required'
+                                });
+                                // Rejecting with an empty message keeps this dialog and its edits open.
+                                if (reason === null) throw new Error('');
+                                body.reason = reason;
+                            }
+                            return await API.setTop5(body);
                         } finally {
                             actions.forEach(function (action) { action.disabled = false; });
                         }
@@ -659,11 +668,7 @@
                 if (result.unchanged) { U.toast('No changes'); return; }
                 loaded.jobs = false;
                 await loadTop5();
-                if (result.displaced_by.length) {
-                    var names = result.displaced_by.map(function (job) { return 'S' + job.s_number; }).join(', ');
-                    U.toast(names + (result.displaced_by.length === 1 ? ' ranks' : ' rank') +
-                        ' above your pick and took a Top 5 place. Raise the row’s modifier to keep your pick.', { type: 'warning' });
-                } else U.toast('Top 5 saved', { type: 'success' });
+                U.toast('Top 5 saved', { type: 'success' });
             } catch (err) {
                 U.toast(err.message, { type: 'error' });
             } finally {
@@ -671,7 +676,7 @@
             }
         }
 
-        function jobLabel(job) { return 'S' + job.s_number + ' — ' + (job.title || ''); }
+        function jobLabel(job) { return job ? 'S' + job.s_number + ' — ' + (job.title || '') : ''; }
 
         function bindTop5Picker(dialog, row, rows, candidates, index) {
             var input = dialog.querySelector('#top5Job' + index);
@@ -690,17 +695,23 @@
                 // The modifier input belongs to the row, so leave it untouched.
                 restore();
             }
+            dialog.querySelector('#top5Clear' + index).addEventListener('click', function () {
+                row.job = null;
+                dialog.querySelector('#top5Modifier' + index).value = 0;
+                restore();
+            });
             function render() {
                 var query = input.value.trim().toLowerCase();
                 var numberQuery = query.replace(/^s/, '');
                 matches = candidates.filter(function (job) {
-                    return !rows.some(function (other) { return other !== row && other.job.job_id === job.job_id; }) &&
+                    return !rows.some(function (other) { return other !== row && other.job && other.job.job_id === job.job_id; }) &&
                         (String(job.s_number).toLowerCase().includes(numberQuery) || (job.title || '').toLowerCase().includes(query));
                 });
                 highlight = Math.max(0, Math.min(highlight, matches.length - 1));
                 list.innerHTML = matches.map(function (job, i) {
                     return '<div class="top5-option" id="top5Option' + index + '-' + i + '" role="option" aria-selected="' + (i === highlight) + '">' +
-                        esc(jobLabel(job)) + '<div class="muted">Modifier ' + job.priority_modifier + ' · Score ' + job.priority_score + '</div></div>';
+                        esc(jobLabel(job)) + '<div class="muted">Modifier ' + job.priority_modifier + ' · Score ' + job.priority_score +
+                        (job.is_emergency ? ' · stopped line' : '') + '</div></div>';
                 }).join('') || '<div class="top5-option muted" role="status">No matching jobs</div>';
                 list.classList.remove('hidden');
                 input.setAttribute('aria-expanded', 'true');
