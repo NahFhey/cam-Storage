@@ -110,6 +110,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     s_number TEXT NOT NULL UNIQUE,
     title TEXT,
     priority_level TEXT NOT NULL DEFAULT 'low' CHECK(priority_level IN ('low', 'medium', 'high', 'urgent', 'top')),
+    priority_modifier INTEGER NOT NULL DEFAULT 0,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     notes TEXT
 );
@@ -228,6 +229,7 @@ CREATE TABLE IF NOT EXISTS priority_changes (
     new_priority TEXT NOT NULL,
     reason TEXT NOT NULL,
     source TEXT NOT NULL DEFAULT 'all_jobs' CHECK(source IN ('all_jobs', 'top5')),
+    kind TEXT NOT NULL DEFAULT 'level' CHECK(kind IN ('level', 'modifier')),
     changed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (job_id) REFERENCES jobs(id) ON DELETE CASCADE,
     FOREIGN KEY (changed_by_user_id) REFERENCES users(id)
@@ -343,6 +345,8 @@ def ensure_default_admin(conn):
 
 # Columns added after the first release: (table, column, DDL type)
 _ADDED_COLUMNS = [
+    ("jobs", "priority_modifier", "INTEGER NOT NULL DEFAULT 0"),
+    ("priority_changes", "kind", "TEXT NOT NULL DEFAULT 'level' CHECK(kind IN ('level', 'modifier'))"),
     ("cam_items", "profile_params", "TEXT"),
     ("moves", "batch_id", "TEXT"),
     ("moves", "undo_state", "TEXT"),

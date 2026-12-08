@@ -17,6 +17,12 @@ JOBS = [
     ('2215', 'Wheelhouse attachment', 'medium'),
     ('2301', 'Latch striker plate', 'urgent'),
 ]
+# Customer schedules that change the order among non-emergency jobs.
+MODIFIERS = {
+    '2017': (15, 'Prepare tooling for the next scheduled hinge run'),
+    '2088': (60, 'Customer requested an earlier crossmember delivery'),
+    '2215': (30, 'Bring the wheelhouse order forward for assembly'),
+}
 OPERATORS = ['Maya', 'Luis', 'Owen', 'Nina', 'Elena']
 SHOP_TIMEZONE = ZoneInfo('America/New_York')
 
@@ -105,6 +111,18 @@ def seed_demo(path, *, now=None):
         for j, (number, title, priority) in enumerate(JOBS):
             job = db.execute('INSERT INTO jobs (s_number, title, priority_level, created_at) VALUES (?, ?, ?, ?)',
                              (number, title, priority, stamp(0))).lastrowid
+            db.execute("""INSERT INTO priority_changes
+                (job_id, changed_by_user_id, changed_by_username, old_priority, new_priority,
+                 reason, source, kind, changed_at) VALUES (?, 1, 'demo', ?, ?, ?, 'all_jobs', 'level', ?)""",
+                (job, 'medium' if priority == 'low' else 'low', priority,
+                 'Reviewed the production schedule', stamp(3)))
+            if number in MODIFIERS:
+                modifier, reason = MODIFIERS[number]
+                db.execute('UPDATE jobs SET priority_modifier = ? WHERE id = ?', (modifier, job))
+                db.execute("""INSERT INTO priority_changes
+                    (job_id, changed_by_user_id, changed_by_username, old_priority, new_priority,
+                     reason, source, kind, changed_at) VALUES (?, 1, 'demo', '0', ?, ?, 'top5', 'modifier', ?)""",
+                    (job, str(modifier), reason, stamp(1)))
             for set_no in range(1, 3 + j % 3):
                 for cam_no in range(1, 5 + j % 3):
                     die = 'upper' if cam_no % 2 else 'lower'

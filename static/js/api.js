@@ -167,8 +167,8 @@
 
         // Priority
         hotList: function () { return request('/hot-list'); },
+        setPriorityModifier: function (jobId, body) { return request('/jobs/' + jobId + '/priority-modifier', { method: 'PUT', json: body }); },
         top5: function () { return request('/top5'); },
-        reorderTop5: function (jobIds) { return request('/top5/reorder', { method: 'POST', json: { job_ids: jobIds } }); },
         priorityChanges: function (params) { return request('/priority-changes' + qs(params)); },
         priorityAnalytics: function (days) { return request('/priority-changes/analytics' + qs({ days: days })); },
 

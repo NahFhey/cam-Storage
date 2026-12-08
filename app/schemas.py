@@ -1,9 +1,9 @@
 """Request models with validation."""
 import json
 
-from typing import Annotated, Dict, List, Optional
+from typing import Annotated, Dict, List, Literal, Optional
 
-from pydantic import AfterValidator, BaseModel, Field, field_validator
+from pydantic import AfterValidator, BaseModel, Field, StrictInt, field_validator
 
 import config
 
@@ -52,12 +52,10 @@ class JobUpdate(BaseModel):
     source: PriorityChangeSource = "all_jobs"
 
 
-class Top5UpdateRequest(BaseModel):
-    jobs: List[Dict] = Field(..., description="List of {job_id, priority_level, reason}")
-
-
-class Top5ReorderRequest(BaseModel):
-    job_ids: List[int] = Field(..., description="Ordered list of job IDs (position 1 first)")
+class PriorityModifierUpdate(BaseModel):
+    priority_modifier: StrictInt = Field(..., ge=0, le=100)
+    reason: Optional[str] = Field(None, max_length=500)
+    source: Literal['top5', 'all_jobs'] = 'all_jobs'
 
 
 # ========== CAM Items ==========

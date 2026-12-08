@@ -95,7 +95,7 @@
                 <div class="card-header">
                     <div>
                         <div class="card-title">Top 5 priority jobs</div>
-                        <div class="card-subtitle">Order sets priority: #1 Top, #2 Urgent, #3 High, #4 Medium, #5 Low. Drag rows or use the arrows.</div>
+                        <div class="card-subtitle">Score = level + modifier + automatic boosts. The Top 5 are the five highest scores. A stopped line gets +1000 and always outranks the modifier.</div>
                     </div>
                     <button type="button" class="btn" id="refreshTop5Btn"></button>
                 </div>
@@ -303,6 +303,7 @@
                 { key: 'priority_level', label: 'Priority', sortValue: function (j) { return U.PRIORITIES.indexOf(j.priority_level); }, render: function (j) {
                     return '<select class="select select-sm" data-priority="' + j.id + '" style="width:auto" aria-label="Priority for S' + esc(j.s_number) + '">' + priorityOptions(j.priority_level) + '</select>';
                 } },
+                { key: 'priority_modifier', label: 'Modifier', render: modifierEditor },
                 { key: 'created_at', label: 'Created', render: function (j) { return '<span class="nowrap">' + U.formatDate(j.created_at) + '</span>'; } },
                 { key: null, label: '', className: 'text-right', render: function (j) {
                     return '<div class="row" style="justify-content:flex-end;gap:0.35rem;flex-wrap:nowrap">' +
@@ -322,6 +323,7 @@
         function jobById(id) { return allJobs.filter(function (j) { return j.id === Number(id); })[0]; }
 
         function bindJobRows(root) {
+            bindModifierEditors(root, allJobs, 'all_jobs');
             root.querySelectorAll('[data-priority]').forEach(function (sel) {
                 sel.addEventListener('change', async function () {
                     var job = jobById(sel.dataset.priority);
@@ -334,6 +336,7 @@
                     try {
                         await API.updateJob(job.id, { priority_level: next, reason: reason, source: 'all_jobs' });
                         job.priority_level = next;
+                        loaded.top5 = false;
                         flashRow(sel.closest('tr'));
                         U.toast('S' + job.s_number + ' priority set to ' + U.capitalize(next), { type: 'success' });
                     } catch (err) {
@@ -505,17 +508,65 @@
 
         // ========== Top 5 ==========
 
-        var top5 = [], swapJobs = [];
-        var POSITION_PRIORITIES = ['top', 'urgent', 'high', 'medium', 'low'];
+        var rankedJobs = [], top5Count = 0;
         document.getElementById('refreshTop5Btn').innerHTML = U.icon('refresh') + 'Refresh';
         document.getElementById('refreshTop5Btn').addEventListener('click', loadTop5);
         document.getElementById('escalationPeriod').addEventListener('change', loadEscalation);
 
+        function modifierEditor(job) {
+            var id = job.job_id || job.id;
+            return '<form class="row" data-modifier-job="' + id + '">' +
+                '<input type="number" class="input select-sm modifier-input" data-modifier="' + id +
+                '" value="' + (job.priority_modifier || 0) + '" min="0" max="100" step="1" required' +
+                ' aria-label="Modifier for S' + esc(job.s_number) + '">' +
+                '<button type="submit" class="btn btn-sm">Save</button></form>';
+        }
+
+        function bindModifierEditors(root, jobs, source) {
+            root.querySelectorAll('[data-modifier-job]').forEach(function (form) {
+                form.addEventListener('submit', async function (e) {
+                    e.preventDefault();
+                    var job = jobs.filter(function (j) { return (j.job_id || j.id) === Number(form.dataset.modifierJob); })[0];
+                    var input = form.querySelector('[data-modifier]');
+                    var old = job.priority_modifier || 0;
+                    if (!input.reportValidity()) return;
+                    var next = Number(input.value);
+                    if (next === old) return;
+                    var button = form.querySelector('button');
+                    button.disabled = true;
+                    try {
+                        var reason = await U.promptDialog('Change S' + job.s_number + ' modifier to ' + next + '?', {
+                            label: 'Reason (recorded in the audit log)', placeholder: 'e.g. Customer expedite',
+                            confirmLabel: 'Save modifier', requiredMessage: 'A reason is required'
+                        });
+                        if (!reason) { input.value = old; return; }
+                        await API.setPriorityModifier(job.job_id || job.id, {
+                            priority_modifier: next, reason: reason, source: source
+                        });
+                        job.priority_modifier = next;
+                        U.toast('S' + job.s_number + ' modifier set to ' + next, { type: 'success' });
+                        if (source === 'top5') {
+                            loaded.jobs = false;
+                            await loadTop5();
+                        } else {
+                            loaded.top5 = false;
+                            await loadJobs();
+                        }
+                    } catch (err) {
+                        input.value = old;
+                        U.toast(err.message, { type: 'error' });
+                    } finally {
+                        button.disabled = false;
+                    }
+                });
+            });
+        }
+
         async function loadTop5() {
             try {
                 var data = await API.top5();
-                top5 = data.top5.slice(0, 5);
-                swapJobs = data.all_jobs;
+                top5Count = data.top5.length;
+                rankedJobs = data.top5.concat(data.remaining_hot_list);
                 renderTop5();
             } catch (err) {
                 document.getElementById('top5Table').innerHTML = U.inlineAlert(err.message, 'error');
@@ -524,95 +575,33 @@
             loadEscalation();
         }
 
+        function scoreBreakdown(job) {
+            var b = job.score_breakdown;
+            return esc([b.level + ' level', b.modifier + ' modifier'].concat(b.boosts.map(function (boost) {
+                return boost.points + ' ' + boost.label;
+            })).join(' + ') + ' = ' + job.priority_score);
+        }
+
         function renderTop5() {
             var el = document.getElementById('top5Table');
-            if (!top5.length) {
+            if (!rankedJobs.length) {
                 el.innerHTML = U.emptyState('trophy', 'No jobs yet');
                 return;
             }
-            el.innerHTML = '<div class="table-wrap"><table class="table"><thead><tr><th></th><th>#</th><th>Job</th><th>Priority</th>' +
-                '<th class="num">Score</th><th class="num">In sharpen</th><th class="text-right">Actions</th></tr></thead><tbody>' +
-                top5.map(function (j, i) {
-                    return '<tr class="drag-row" draggable="true" data-index="' + i + '">' +
-                        '<td class="drag-handle">' + U.icon('grip') + '</td><td><span class="rank">' + (i + 1) + '</span></td>' +
+            el.innerHTML = '<div class="table-wrap"><table class="table"><thead><tr><th>#</th><th>Job</th><th>Priority</th>' +
+                '<th>Score breakdown</th><th class="num">Score</th><th>Modifier</th></tr></thead><tbody>' +
+                rankedJobs.map(function (j, i) {
+                    return '<tr' + (i === top5Count ? ' class="remaining-hot-list"' : '') + '>' +
+                        '<td><span class="rank">' + (i + 1) + '</span>' +
+                        (i < top5Count ? '<span class="badge">Top 5</span>' : '') + '</td>' +
                         '<td><a href="/static/job-detail.html?id=' + j.job_id + '">' + U.toolId(j.s_number) + '</a>' +
-                        (j.title ? '<div class="muted" style="font-size:0.88rem">' + esc(j.title) + '</div>' : '') + '</td>' +
-                        '<td>' + U.priorityBadge(POSITION_PRIORITIES[i]) + '</td>' +
-                        '<td class="num">' + (j.priority_score !== undefined ? j.priority_score : '—') + '</td>' +
-                        '<td class="num">' + (j.sharpen_count !== undefined ? j.sharpen_count : '—') + '</td>' +
-                        '<td class="text-right"><div class="row" style="justify-content:flex-end;gap:0.35rem;flex-wrap:nowrap">' +
-                        '<button type="button" class="btn btn-sm btn-icon" data-up="' + i + '" aria-label="Move up"' + (i === 0 ? ' disabled' : '') + '>▲</button>' +
-                        '<button type="button" class="btn btn-sm btn-icon" data-down="' + i + '" aria-label="Move down"' + (i === top5.length - 1 ? ' disabled' : '') + '>▼</button>' +
-                        '<button type="button" class="btn btn-sm" data-swap="' + i + '">' + U.icon('swap') + 'Swap</button></div></td></tr>';
+                        (j.title ? '<div class="muted">' + esc(j.title) + '</div>' : '') + '</td>' +
+                        '<td>' + U.priorityBadge(j.priority_level) + '</td>' +
+                        '<td class="score-breakdown">' + scoreBreakdown(j) + '</td>' +
+                        '<td class="num"><strong>' + j.priority_score + '</strong></td>' +
+                        '<td>' + modifierEditor(j) + '</td></tr>';
                 }).join('') + '</tbody></table></div>';
-
-            var dragFrom = null;
-            el.querySelectorAll('.drag-row').forEach(function (row) {
-                row.addEventListener('dragstart', function (e) { dragFrom = Number(row.dataset.index); row.classList.add('is-dragging'); e.dataTransfer.effectAllowed = 'move'; });
-                row.addEventListener('dragend', function () { row.classList.remove('is-dragging'); el.querySelectorAll('.drag-over').forEach(function (r) { r.classList.remove('drag-over'); }); });
-                row.addEventListener('dragover', function (e) { e.preventDefault(); row.classList.add('drag-over'); });
-                row.addEventListener('dragleave', function () { row.classList.remove('drag-over'); });
-                row.addEventListener('drop', function (e) {
-                    e.preventDefault();
-                    var to = Number(row.dataset.index);
-                    if (dragFrom !== null && dragFrom !== to) moveTop5(dragFrom, to);
-                });
-            });
-            el.querySelectorAll('[data-up]').forEach(function (b) { b.addEventListener('click', function () { var i = Number(b.dataset.up); moveTop5(i, i - 1); }); });
-            el.querySelectorAll('[data-down]').forEach(function (b) { b.addEventListener('click', function () { var i = Number(b.dataset.down); moveTop5(i, i + 1); }); });
-            el.querySelectorAll('[data-swap]').forEach(function (b) { b.addEventListener('click', function () { swapTop5(Number(b.dataset.swap)); }); });
-        }
-
-        function moveTop5(from, to) {
-            var item = top5.splice(from, 1)[0];
-            top5.splice(to, 0, item);
-            renderTop5();
-            saveTop5();
-        }
-
-        async function saveTop5() {
-            try {
-                var result = await API.reorderTop5(top5.map(function (j) { return j.job_id; }));
-                if (result.priority_changes.length) U.toast(result.priority_changes.length + ' priorit' + (result.priority_changes.length === 1 ? 'y' : 'ies') + ' updated', { type: 'success' });
-                loadAudit();
-            } catch (err) {
-                U.toast('Order not saved: ' + err.message, { type: 'error' });
-                loadTop5();
-            }
-        }
-
-        async function swapTop5(index) {
-            var inTop = top5.map(function (j) { return j.job_id; });
-            var candidates = swapJobs.filter(function (j) { return inTop.indexOf(j.id) < 0; });
-            var chosen = null;
-            function list(q) {
-                q = (q || '').toLowerCase().replace(/^s/, '');
-                var rows = candidates.filter(function (j) { return !q || String(j.s_number).indexOf(q) >= 0 || (j.title || '').toLowerCase().indexOf(q) >= 0; }).slice(0, 30);
-                return rows.length ? rows.map(function (j) {
-                    return '<button type="button" class="attention-item" data-pick="' + j.id + '"><div>' + U.toolId(j.s_number) +
-                        (j.title ? ' <span class="muted">' + esc(j.title) + '</span>' : '') + '</div>' + U.priorityBadge(j.priority_level) + '</button>';
-                }).join('') : U.emptyState('search', 'No matching jobs');
-            }
-            var picked = await U.openDialog({
-                title: 'Replace #' + (index + 1) + ' S' + top5[index].s_number, wide: true, confirmLabel: 'Close', cancelLabel: false,
-                body: '<input type="search" class="input" id="swapFilter" placeholder="Filter by S-number or title" autofocus style="margin-bottom:0.75rem">' +
-                    '<div class="attention-list" id="swapList" style="max-height:50vh;overflow:auto">' + list('') + '</div>',
-                onOpen: function (d) {
-                    function bind() {
-                        d.querySelectorAll('[data-pick]').forEach(function (b) {
-                            b.addEventListener('click', function () { chosen = Number(b.dataset.pick); d.querySelector('form').requestSubmit(); });
-                        });
-                    }
-                    d.querySelector('#swapFilter').addEventListener('input', function (e) { d.querySelector('#swapList').innerHTML = list(e.target.value); bind(); });
-                    bind();
-                },
-                onConfirm: function () { return chosen; }
-            });
-            if (typeof picked !== 'number') return;
-            var job = swapJobs.filter(function (j) { return j.id === picked; })[0];
-            top5[index] = { job_id: job.id, s_number: job.s_number, title: job.title, priority_level: job.priority_level };
-            renderTop5();
-            saveTop5();
+            bindModifierEditors(el, rankedJobs, 'top5');
         }
 
         async function loadAudit() {
@@ -623,7 +612,7 @@
                     { key: 'changed_at', label: 'When', render: function (c) { return '<span class="nowrap" title="' + esc(U.formatDateTime(c.changed_at)) + '">' + U.timeAgo(c.changed_at) + '</span>'; } },
                     { key: 's_number', label: 'Job', render: function (c) { return U.toolId(c.s_number); } },
                     { key: 'changed_by_username', label: 'By', render: function (c) { return esc(c.changed_by_username); } },
-                    { key: 'new_priority', label: 'Change', sortable: false, render: function (c) { return '<span class="nowrap">' + U.priorityBadge(c.old_priority) + '<span class="arrow">→</span>' + U.priorityBadge(c.new_priority) + '</span>'; } },
+                    { key: 'new_priority', label: 'Change', sortable: false, render: function (c) { if (c.kind === 'modifier') return '<span class="nowrap"><span class="badge">Modifier</span> ' + esc(c.old_priority) + ' → ' + esc(c.new_priority) + '</span>'; return '<span class="nowrap">' + U.priorityBadge(c.old_priority) + '<span class="arrow">→</span>' + U.priorityBadge(c.new_priority) + '</span>'; } },
                     { key: 'reason', label: 'Reason', render: function (c) { return esc(c.reason); } },
                     { key: 'source', label: 'Source', render: function (c) { return c.source === 'top5' ? 'Top 5' : 'All jobs'; } }
                 ], { rows: data.items, sortKey: 'changed_at', empty: U.emptyState('clock', 'No priority changes yet') });

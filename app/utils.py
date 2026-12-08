@@ -9,7 +9,7 @@ from fastapi.responses import StreamingResponse
 from business_logic import CAM_ITEM_COLUMNS
 from database import get_db_connection
 
-JOB_COLUMNS = "id, s_number, title, priority_level, created_at, notes"
+JOB_COLUMNS = "id, s_number, title, priority_level, priority_modifier, created_at, notes"
 MOVE_COLUMNS = "id, cam_item_id, from_station, to_station, moved_at, operator, notes, material_removed, undone, batch_id"
 USER_COLUMNS = "id, username, display_name, role, active, created_at, updated_at"
 
@@ -55,14 +55,16 @@ async def update_row(db, table: str, row_id: int, fields: Dict, touch: Optional[
 
 
 async def record_priority_change(db, job_id: int, user: dict, old_priority: str,
-                                 new_priority: str, reason: str, source: str):
+                                 new_priority: str, reason: str, source: str, *, kind: str = 'level'):
     """Update a job's priority and append the change to the audit log (caller commits)."""
-    await db.execute("UPDATE jobs SET priority_level = ? WHERE id = ?", (new_priority, job_id))
+    column = {'level': 'priority_level', 'modifier': 'priority_modifier'}[kind]
+    value = int(new_priority) if kind == 'modifier' else new_priority
+    await db.execute(f"UPDATE jobs SET {column} = ? WHERE id = ?", (value, job_id))
     await db.execute(
         """INSERT INTO priority_changes
-           (job_id, changed_by_user_id, changed_by_username, old_priority, new_priority, reason, source)
-           VALUES (?, ?, ?, ?, ?, ?, ?)""",
-        (job_id, user['user_id'], user['username'], old_priority, new_priority, reason, source)
+           (job_id, changed_by_user_id, changed_by_username, old_priority, new_priority, reason, source, kind)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+        (job_id, user['user_id'], user['username'], str(old_priority), str(new_priority), reason, source, kind)
     )
 
 
