@@ -91,17 +91,35 @@ def test_upload_length_rejected_before_any_body_or_spool(client, monkeypatch, tm
 
 
 @pytest.mark.parametrize('method,path', [('PUT', '/api/jobs/1/drawings/1'), ('POST', '/api/import/database')])
-def test_chunked_upload_stops_and_closes_rolled_spool(client, monkeypatch, tmp_path, method, path):
+def test_chunked_upload_stops_and_closes_rolled_spool(client, auth_headers, monkeypatch, tmp_path, method, path):
     monkeypatch.setattr(config, 'MAX_DRAWING_BYTES', 1100 * 1024)
     monkeypatch.setattr(config, 'MAX_DB_IMPORT_BYTES', 1100 * 1024)
     monkeypatch.setattr(config, 'MAX_ZIP_IMPORT_BYTES', 1200 * 1024)
     monkeypatch.setattr(config, 'MULTIPART_OVERHEAD_BYTES', 0, raising=False)
     spools = record_spools(monkeypatch, tmp_path)
+    auth = [(b'authorization', auth_headers['Authorization'].encode())]
     # A generator with no Content-Length: enough accepted chunks to roll to disk.
-    status, body, calls = asyncio.run(asgi_upload(path, multipart_chunks(1400 * 1024), method))
+    status, body, calls = asyncio.run(asgi_upload(path, multipart_chunks(1400 * 1024), method, auth))
     assert status == 413, body
     assert calls < 1400 and spools and any(s._rolled for s in spools)
     assert all(s.closed for s in spools) and list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize('method,path', [('PUT', '/api/jobs/1/drawings/1'), ('POST', '/api/import/database')])
+@pytest.mark.parametrize('token', [None, 'not-a-session', 'user'])
+def test_unauthorised_upload_refused_before_any_body_is_read(client, user_auth_headers, monkeypatch, tmp_path,
+                                                             method, path, token):
+    """Review gap: an unsigned-in caller must not be able to make the server spool an upload."""
+    spools = record_spools(monkeypatch, tmp_path)
+    if token == 'user':
+        headers = [(b'authorization', user_auth_headers['Authorization'].encode())]
+    elif token:
+        headers = [(b'authorization', b'Bearer ' + token.encode())]
+    else:
+        headers = []
+    status, body, calls = asyncio.run(asgi_upload(path, multipart_chunks(1400 * 1024), method, headers))
+    assert status == (403 if token == 'user' else 401), body
+    assert calls == 0 and spools == [] and list(tmp_path.iterdir()) == []
 
 
 @pytest.mark.parametrize('length', ['oops', '-1', '1.2', '+1', ''])

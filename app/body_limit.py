@@ -12,6 +12,27 @@ class _BodyTooLarge(MultiPartException):
     pass
 
 
+async def _admin_refusal(scope):
+    """Return a 401/403 response unless the request carries a valid admin session."""
+    from app.deps import get_session
+    from database import get_db_connection
+    auth = next((value for key, value in scope['headers'] if key.lower() == b'authorization'), b'')
+    token = auth[7:].decode('latin-1') if auth.startswith(b'Bearer ') else ''
+    if not token:
+        return JSONResponse({'detail': 'Not authenticated'}, status_code=401)
+    async with get_db_connection() as db:
+        session = await get_session(db, token)
+        if not session:
+            return JSONResponse({'detail': 'Session expired or invalid'}, status_code=401)
+        cursor = await db.execute('SELECT must_change_pin FROM users WHERE id = ?', (session['user_id'],))
+        row = await cursor.fetchone()
+    if row and row['must_change_pin']:
+        return JSONResponse({'detail': 'PIN change required'}, status_code=403)
+    if session['role'] != 'admin':
+        return JSONResponse({'detail': 'Admin access required'}, status_code=403)
+    return None
+
+
 class UploadBodyLimitMiddleware:
     def __init__(self, app):
         self.app = app
@@ -38,6 +59,11 @@ class UploadBodyLimitMiddleware:
         if any((len(value.lstrip(b'0')), value.lstrip(b'0')) >
                (len(str(limit)), str(limit).encode()) for value in lengths):
             return await too_large(scope, receive, send)
+        # Both routes are admin-only: refuse before any body byte is read, so an
+        # unauthenticated caller cannot make the server spool a large upload.
+        refusal = await _admin_refusal(scope)
+        if refusal is not None:
+            return await refusal(scope, receive, send)
 
         received = 0
         exceeded = False
