@@ -33,8 +33,9 @@
             <details style="margin-top:1rem">
                 <summary class="muted" style="cursor:pointer;font-weight:600">How ranking works</summary>
                 <p class="muted" style="margin-top:0.5rem;font-size:0.92rem">
-                    Score = base priority (Low 0 → Top 4) plus: <strong>+100</strong> if every tool is in Sharpen,
-                    <strong>+100</strong> if a cam position is blocked (every copy in Sharpen or Refill),
+                    Score = level (Low 0 → Top 4) + a priority adjustment set by an admin + automatic boosts:
+                    <strong>+1000</strong> if every tool is in Sharpen,
+                    <strong>+1000</strong> if a cam position is blocked (every copy in Sharpen or Refill),
                     <strong>+2</strong> with no cabinet stock while a full set is active,
                     <strong>+2</strong> with no available sets (<strong>+1</strong> with one),
                     <strong>+1</strong> with 3 or more tools in Refill.

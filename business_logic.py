@@ -7,6 +7,7 @@ Business logic for CAM tracking operations:
 """
 import logging
 import json
+from collections import Counter
 from uuid import uuid4
 from math import floor
 from typing import Dict, List, Optional, Tuple
@@ -406,41 +407,49 @@ async def _reopen_latest_closed_lifespan(db, cam_item_id: int):
 def calculate_priority(available_sets: int, refill_count: int, priority_level: str,
                        all_in_sharpen: bool = False,
                        no_cabinet_with_active_set: bool = False,
-                       has_blocked_position: bool = False) -> Tuple[int, int, str]:
+                       has_blocked_position: bool = False, *,
+                       priority_modifier: int = 0) -> Tuple[int, int, str, Dict]:
     """
     Calculate job priority score based on multiple factors.
 
     Rules:
     - Base priority from admin setting: 0 (low) to 4 (top)
-    - Priority score = base + adjustments:
-      - If all_in_sharpen: +100 (massive boost to top of list)
+    - Priority score = base + admin modifier (0-100) + automatic boosts:
+      - If all_in_sharpen: +1000 (production emergency)
       - If no cams in cabinet AND at least one active set: +2
       - If available_sets (sets with every cam in cabinet) == 1: +1
       - If available_sets == 0: +2
-      - If has_blocked_position (a cam_no has all instances in refill/sharpen): +100
+      - If has_blocked_position (a cam_no has all instances in refill/sharpen): +1000
       - If refill_count >= 3: +1
 
-    Returns: (base_priority, priority_score, label)
+    Returns: (base_priority, priority_score, label, score_breakdown).
+    The score is summed directly from the breakdown's applied boosts.
     """
     base_priority = config.PRIORITY_VALUES.get(priority_level, 0)
-    priority_score = base_priority
+    boosts = Counter()
 
     if all_in_sharpen:
-        priority_score += 100
+        boosts['all tools in Sharpen'] += 1000
     if no_cabinet_with_active_set:
-        priority_score += 2
+        boosts['no cabinet stock with active set'] += 2
     if available_sets == 0:
-        priority_score += 2
+        boosts['no sets ready'] += 2
     elif available_sets == 1:
-        priority_score += 1
+        boosts['one set ready'] += 1
     # A blocked position stops production, so it ranks like all_in_sharpen
     if has_blocked_position:
-        priority_score += 100
+        boosts['blocked cam position'] += 1000
     if refill_count >= 3:
-        priority_score += 1
+        boosts['3 or more tools in Refill'] += 1
 
+    breakdown = {
+        'level': base_priority,
+        'modifier': priority_modifier,
+        'boosts': [{'label': label, 'points': points} for label, points in boosts.items()]
+    }
+    priority_score = base_priority + priority_modifier + sum(boosts.values())
     label = config.PRIORITY_LABELS.get(priority_level, "Low")
-    return base_priority, priority_score, label
+    return base_priority, priority_score, label, breakdown
 
 
 _JOB_RANKING_SQL = """
@@ -450,6 +459,7 @@ _JOB_RANKING_SQL = """
             j.s_number,
             j.title,
             j.priority_level,
+            j.priority_modifier,
             COUNT(c.id) as total_count,
             -- A set is ready only when every cam in it is in the cabinet.
             (SELECT COUNT(*) FROM (
@@ -504,13 +514,15 @@ def _rank_job(job: Dict) -> Dict:
     )
     has_blocked_position = job['has_blocked_position'] == 1
 
-    base_priority, priority_score, label = calculate_priority(
+    priority_modifier = int(job['priority_modifier'] or 0)
+    base_priority, priority_score, label, breakdown = calculate_priority(
         available_sets=job['available_sets'],
         refill_count=job['refill_count'],
         priority_level=job['priority_level'] or 'low',
         all_in_sharpen=all_in_sharpen,
         no_cabinet_with_active_set=no_cabinet_with_active_set,
-        has_blocked_position=has_blocked_position
+        has_blocked_position=has_blocked_position,
+        priority_modifier=priority_modifier
     )
 
     return {
@@ -518,6 +530,8 @@ def _rank_job(job: Dict) -> Dict:
         "s_number": job['s_number'],
         "title": job['title'],
         "priority_level": job['priority_level'],
+        "priority_modifier": priority_modifier,
+        "score_breakdown": breakdown,
         "base_priority": base_priority,
         "priority_score": priority_score,
         "priority_label": label,

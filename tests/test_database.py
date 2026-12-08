@@ -300,8 +300,8 @@ class TestBusinessLogic:
 
         # cam_no 2 is in refill across all sets => blocked
         assert job_entry['has_blocked_position'] is True
-        # Priority should include the +100 blocked position boost (base 0 + blocked 100 = at least 100)
-        assert job_entry['priority_score'] >= 100
+        # Priority should include the +1000 blocked position boost (base 0 + blocked 1000 = at least 1000)
+        assert job_entry['priority_score'] >= 1000
 
     async def test_hot_list_blocked_position_all_sharpen(self, test_db):
         """Test that a job gets has_blocked_position=True when all instances of a cam_no are in sharpen"""
@@ -338,7 +338,7 @@ class TestBusinessLogic:
 
         # cam_no 2 is in sharpen across all sets => blocked
         assert job_entry['has_blocked_position'] is True
-        assert job_entry['priority_score'] >= 100
+        assert job_entry['priority_score'] >= 1000
 
     async def test_hot_list_no_blocked_position_when_one_available(self, test_db):
         """Test that has_blocked_position=False when every cam_no has at least one available instance"""
@@ -406,16 +406,16 @@ class TestBusinessLogic:
         assert ready["4004"] == 2
 
     def test_calculate_priority_blocked_position_boost(self):
-        """Test calculate_priority gives +100 for blocked position"""
+        """Test calculate_priority gives +1000 for blocked position"""
         from business_logic import calculate_priority
 
-        _, score_without, _ = calculate_priority(
+        _, score_without, _, _ = calculate_priority(
             available_sets=2, refill_count=1, priority_level='low',
             has_blocked_position=False
         )
-        _, score_with, _ = calculate_priority(
+        _, score_with, _, _ = calculate_priority(
             available_sets=2, refill_count=1, priority_level='low',
             has_blocked_position=True
         )
 
-        assert score_with == score_without + 100
+        assert score_with == score_without + 1000

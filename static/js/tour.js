@@ -25,7 +25,7 @@
     var hotInfo = [
         info('hot-list', '#summary', 'The hot list at a glance', 'The summary cards show jobs needing attention and their workload. Use them to gauge how much urgent work is waiting.'),
         info('hot-list', '#hotList thead', 'Read the ranked columns', 'Score and flags such as BLOCKED explain urgency; sets ready shows available replacements. Tools by station shows where the work is waiting.'),
-        info('hot-list', '#hotList + details', 'How ranking works', 'Base priority and stock shortages add to the score, with large increases for blocked positions and all tools in Sharpen. This explanation makes the work order traceable.', {ranking:true})
+        info('hot-list', '#hotList + details', 'How ranking works', 'Score = level (Low 0 to Top 4) + a priority adjustment set by an admin + automatic boosts. A blocked cam position or every tool in Sharpen adds +1000; stock shortages add smaller boosts.', {ranking:true})
     ];
     var jobInfo = [
         info('job', '#stationTiles', 'This job’s station totals', 'These totals cover every set of the job. Check whether enough sharpened tooling is available before planning a swap.'),
@@ -63,8 +63,8 @@
         info('admin', '#camRows', 'Define the cams', 'Each row defines a cam number, upper or lower cam position, and steel side. Every new set gets this layout.', {tab:'tools'}),
         info('admin', '#bulkForm .row-between', 'Preview and create tools', 'Check the preview before Create tools adds the sets and cams. These controls work on sample data in the demo.', {tab:'tools'}),
         info('admin', '#editJob', 'Edit existing tools', 'Choose a job to edit its cam records below. Tool edits save automatically, so check the selected job first.', {tab:'tools'}),
-        info('admin', '#top5Table tbody tr:first-child', 'Order the Top 5', 'Drag rows or use the arrows to assign Top, Urgent, High, Medium and Low priority. Swap controls bring another job into the list.', {tab:'top5'}),
-        info('admin', '#refreshTop5Btn', 'Refresh priorities', 'Refresh reloads the current Top 5. Use it to see changes made by another supervisor.', {tab:'top5'}),
+        info('admin', '#top5Table tbody tr:first-child .score-breakdown', 'Read the ranked Top 5', 'The five highest scores lead the list. Each breakdown shows the level, modifier and applied automatic boosts that sum to the score.', {tab:'top5'}),
+        info('admin', '#top5Table tbody tr:first-child [data-modifier]', 'Adjust a job’s priority', 'Set a whole-number modifier from 0 to 100 and save with a reason. The list reloads in score order. A stopped line gets +1000 and always outranks the modifier.', {tab:'top5'}),
         info('admin', '#auditLog', 'Priority change history', 'The history records who changed priority and why. Use it to trace scheduling decisions.', {tab:'top5'}),
         info('admin', '#escalationPeriod', 'Escalation period', 'Choose 7, 30 or 90 days for escalation analytics. Compare periods when reviewing repeated priority changes.', {tab:'top5'}),
         info('admin', '#escalation', 'Escalation analytics', 'Changes, frequently escalated jobs and transitions show where scheduling is unstable. Use them to review recurring urgency.', {tab:'top5'}),
