@@ -5,10 +5,11 @@ import re
 import aiosqlite
 from fastapi import APIRouter, Depends, Request
 
+import config
 from app.cache import cache
 from app.limiter import limiter
 from app.utils import JOB_COLUMNS, fetch_all, fetch_one
-from business_logic import get_tool_stats
+from business_logic import PRIORITY_EMERGENCY_KEYS, generate_all_jobs_ranked, get_tool_stats
 from database import get_db
 from entry_parser import parse_manual_entry, resolve_entry
 
@@ -169,9 +170,8 @@ async def analytics_material_stats(limit: int = 20, db: aiosqlite.Connection = D
     return await get_tool_stats(db, only_sharpened=True, limit=min(limit, 500))
 
 
-@router.get("/analytics/refill-forecast")
-async def analytics_refill_forecast(limit: int = 50, db: aiosqlite.Connection = Depends(get_db)):
-    """Tools approaching refill, sorted by percent of material life used."""
+async def get_refill_forecast(db: aiosqlite.Connection, limit: int = -1):
+    """Open, sharpened lifespans in forecast order; -1 returns every row."""
     return await fetch_all(db, """
         SELECT tl.cam_item_id, tl.total_material_removed, tl.sharpen_count, tl.max_material_life,
                tl.started_at, c.set_no, c.cam_no, c.status_station, c.job_id, j.s_number, j.title,
@@ -183,6 +183,43 @@ async def analytics_refill_forecast(limit: int = 50, db: aiosqlite.Connection = 
         WHERE tl.ended_at IS NULL AND tl.max_material_life > 0 AND tl.sharpen_count > 0
         ORDER BY percent_used DESC
         LIMIT ?""", (limit,))
+
+
+@router.get("/analytics/refill-forecast")
+async def analytics_refill_forecast(limit: int = 50, db: aiosqlite.Connection = Depends(get_db)):
+    """Tools approaching refill, sorted by percent of material life used."""
+    return await get_refill_forecast(db, limit)
+
+
+@router.get("/analytics/needs-action")
+async def analytics_needs_action(db: aiosqlite.Connection = Depends(get_db)):
+    """Current exceptions, independent of the analytics reporting period."""
+    ranked = await generate_all_jobs_ranked(db)
+    job_keys = ('job_id', 's_number', 'title', *PRIORITY_EMERGENCY_KEYS,
+                'blocked_waiting_on_refill')
+    stopped = [{key: job[key] for key in job_keys} for job in ranked
+               if any(job[key] for key in PRIORITY_EMERGENCY_KEYS)]
+    forecast = await get_refill_forecast(db)
+    near_eol = [tool for tool in forecast
+                if tool['percent_used'] >= config.NEAR_END_OF_LIFE_PERCENT]
+    long_waits = await fetch_all(db, """
+        SELECT c.id as cam_item_id, c.job_id, j.s_number, j.title,
+               c.set_no, c.cam_no, c.status_updated_at,
+               (julianday('now') - julianday(c.status_updated_at)) * 24 as hours_in_sharpen
+        FROM cam_items c
+        JOIN jobs j ON c.job_id = j.id
+        WHERE c.status_station = 'sharpen'
+          AND (julianday('now') - julianday(c.status_updated_at)) * 24 > ?
+        ORDER BY hours_in_sharpen DESC, c.id""", (config.SHARPEN_LONG_WAIT_HOURS,))
+    return {
+        'stopped_lines': {'count': len(stopped), 'jobs': stopped},
+        'near_end_of_life': {'count': len(near_eol),
+                             'threshold_percent': config.NEAR_END_OF_LIFE_PERCENT,
+                             'tools': near_eol},
+        'long_sharpen_waits': {'count': len(long_waits),
+                               'threshold_hours': config.SHARPEN_LONG_WAIT_HOURS,
+                               'tools': long_waits},
+    }
 
 
 @router.get("/analytics/station-transitions")

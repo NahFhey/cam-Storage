@@ -22,6 +22,10 @@
             </div>
         </div>
 
+        <div id="stoppedFilter" class="row" style="margin-bottom:1rem" hidden>
+            <a class="btn" id="showAll" href="/static/hot-list.html">Showing stopped lines only · Show all</a>
+        </div>
+
         <div class="grid grid-4" id="summary" style="margin-bottom:1rem"></div>
 
         <div class="card">
@@ -44,6 +48,11 @@
     (function () {
         'use strict';
         var U = UI;
+        var stoppedOnly = new URLSearchParams(location.search).get('filter') === 'stopped';
+        document.getElementById('stoppedFilter').hidden = !stoppedOnly;
+        var showAllUrl = new URL(location.href);
+        showAllUrl.searchParams.delete('filter');
+        document.getElementById('showAll').href = showAllUrl.pathname + showAllUrl.search + showAllUrl.hash;
         var refreshBtn = document.getElementById('refreshBtn');
         var lastLoaded = null;
         refreshBtn.innerHTML = U.icon('refresh') + 'Refresh';
@@ -98,6 +107,7 @@
             U.setLoading(refreshBtn, true);
             try {
                 var list = await API.hotList();
+                if (stoppedOnly) list = list.filter(function (j) { return j.all_in_sharpen || j.has_blocked_position; });
                 list.forEach(function (j, i) { j.rank = i + 1; });
                 renderSummary(list);
                 var columns = [
@@ -127,7 +137,8 @@
                 var options = {
                     rows: list, sortKey: 'rank', ascending: true,
                     rowAttrs: function (j) { return 'class="is-clickable" data-job="' + j.job_id + '"'; },
-                    empty: U.emptyState('checkCircle', 'Nothing on the hot list', 'No tools are waiting in Sharpen and no lines are stopped.'),
+                    empty: stoppedOnly ? U.emptyState('checkCircle', 'No stopped lines', 'None right now.') :
+                        U.emptyState('checkCircle', 'Nothing on the hot list', 'No tools are waiting in Sharpen and no lines are stopped.'),
                     onRender: function (el) {
                         el.querySelectorAll('tr[data-job]').forEach(function (tr) {
                             tr.addEventListener('click', function () { location.href = '/static/job-detail.html?id=' + tr.dataset.job; });
