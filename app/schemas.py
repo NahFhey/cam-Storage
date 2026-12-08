@@ -21,6 +21,7 @@ DiePosition = Annotated[Optional[str], _one_of(config.DIE_POSITIONS, "Die positi
 Priority = Annotated[str, _one_of(config.PRIORITY_LEVELS, "Priority")]
 Role = Annotated[str, _one_of(config.USER_ROLES, "Role")]
 PriorityChangeSource = Annotated[Optional[str], _one_of(["all_jobs", "top5"], "Source")]
+PriorityModifier = Annotated[StrictInt, Field(ge=0, le=100)]
 
 MaterialLife = Field(None, ge=0.001, le=2.0, description="Max material life in inches")
 MaterialRemoved = Field(None, ge=0.0, le=1.0, description="Material removed in inches (0-1)")
@@ -53,9 +54,20 @@ class JobUpdate(BaseModel):
 
 
 class PriorityModifierUpdate(BaseModel):
-    priority_modifier: StrictInt = Field(..., ge=0, le=100)
+    priority_modifier: PriorityModifier
     reason: Optional[str] = Field(None, max_length=500)
     source: Literal['top5', 'all_jobs'] = 'all_jobs'
+
+
+class Top5Row(BaseModel):
+    job_id: int
+    priority_modifier: PriorityModifier
+
+
+class Top5Update(BaseModel):
+    rows: List[Top5Row] = Field(..., min_length=1, max_length=5)
+    removed: List[int] = Field(default_factory=list)
+    reason: Optional[str] = Field(None, max_length=500)
 
 
 # ========== CAM Items ==========

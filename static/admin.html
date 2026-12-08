@@ -95,9 +95,12 @@
                 <div class="card-header">
                     <div>
                         <div class="card-title">Top 5 priority jobs</div>
-                        <div class="card-subtitle">Score = level + modifier + automatic boosts. The Top 5 are the five highest scores. A stopped line gets +1000 and always outranks the modifier.</div>
+                        <div class="card-subtitle">Score = level + modifier + automatic boosts. The Top 5 are the five highest-scoring jobs that are not stopped. A stopped line (+1000) is handled on the Hot List.</div>
                     </div>
-                    <button type="button" class="btn" id="refreshTop5Btn"></button>
+                    <div class="row">
+                        <button type="button" class="btn" id="setTop5Btn">Set Top 5</button>
+                        <button type="button" class="btn" id="refreshTop5Btn"></button>
+                    </div>
                 </div>
                 <div id="top5Table"><div class="spinner"></div></div>
             </div>
@@ -508,9 +511,10 @@
 
         // ========== Top 5 ==========
 
-        var rankedJobs = [], top5Count = 0;
+        var rankedJobs = [];
         document.getElementById('refreshTop5Btn').innerHTML = U.icon('refresh') + 'Refresh';
         document.getElementById('refreshTop5Btn').addEventListener('click', loadTop5);
+        document.getElementById('setTop5Btn').addEventListener('click', openSetTop5);
         document.getElementById('escalationPeriod').addEventListener('change', loadEscalation);
 
         function modifierEditor(job) {
@@ -565,8 +569,7 @@
         async function loadTop5() {
             try {
                 var data = await API.top5();
-                top5Count = data.top5.length;
-                rankedJobs = data.top5.concat(data.remaining_hot_list);
+                rankedJobs = data.top5;
                 renderTop5();
             } catch (err) {
                 document.getElementById('top5Table').innerHTML = U.inlineAlert(err.message, 'error');
@@ -591,17 +594,154 @@
             el.innerHTML = '<div class="table-wrap"><table class="table"><thead><tr><th>#</th><th>Job</th><th>Priority</th>' +
                 '<th>Score breakdown</th><th class="num">Score</th><th>Modifier</th></tr></thead><tbody>' +
                 rankedJobs.map(function (j, i) {
-                    return '<tr' + (i === top5Count ? ' class="remaining-hot-list"' : '') + '>' +
-                        '<td><span class="rank">' + (i + 1) + '</span>' +
-                        (i < top5Count ? '<span class="badge">Top 5</span>' : '') + '</td>' +
+                    return '<tr><td><span class="rank">' + (i + 1) + '</span></td>' +
                         '<td><a href="/static/job-detail.html?id=' + j.job_id + '">' + U.toolId(j.s_number) + '</a>' +
                         (j.title ? '<div class="muted">' + esc(j.title) + '</div>' : '') + '</td>' +
                         '<td>' + U.priorityBadge(j.priority_level) + '</td>' +
                         '<td class="score-breakdown">' + scoreBreakdown(j) + '</td>' +
                         '<td class="num"><strong>' + j.priority_score + '</strong></td>' +
-                        '<td>' + modifierEditor(j) + '</td></tr>';
+                        '<td class="num">' + j.priority_modifier + '</td></tr>';
                 }).join('') + '</tbody></table></div>';
-            bindModifierEditors(el, rankedJobs, 'top5');
+        }
+
+        async function openSetTop5() {
+            var button = document.getElementById('setTop5Btn');
+            button.disabled = true;
+            try {
+                var data = await API.top5();
+                if (!data.top5.length) { U.toast('No jobs yet'); return; }
+                var rows = data.top5.map(function (job) { return { job: job }; });
+                var original = new Map(data.candidates.map(function (job) { return [job.job_id, job.priority_modifier]; }));
+                var result = await U.openDialog({
+                    title: 'Set Top 5', wide: true, confirmLabel: 'Save',
+                    text: 'Type a job number or title to swap a job. The new job takes the row’s modifier. Removed jobs go to 0. Scores determine the final order.',
+                    body: rows.map(function (row, i) {
+                        return '<div class="top5-row"><span class="rank">' + (i + 1) + '</span>' +
+                            '<div class="field top5-job"><label class="field-label" for="top5Job' + i + '">Job</label>' +
+                            '<input id="top5Job' + i + '" class="input" role="combobox" aria-autocomplete="list" aria-expanded="false"' +
+                            ' aria-controls="top5Options' + i + '" autocomplete="off" value="' + esc(jobLabel(row.job)) + '">' +
+                            '<div id="top5Options' + i + '" class="top5-options hidden" role="listbox" aria-label="Jobs for row ' + (i + 1) + '"></div></div>' +
+                            '<div class="field"><label class="field-label" for="top5Modifier' + i + '">Modifier</label>' +
+                            '<input id="top5Modifier' + i + '" class="input modifier-input" type="number" min="0" max="100" step="1" required' +
+                            ' value="' + row.job.priority_modifier + '"></div></div>';
+                    }).join(''),
+                    onOpen: function (dialog) {
+                        rows.forEach(function (row, i) { bindTop5Picker(dialog, row, rows, data.candidates, i); });
+                    },
+                    onConfirm: async function (dialog) {
+                        var modifiers = rows.map(function (row, i) { return dialog.querySelector('#top5Modifier' + i); });
+                        if (!modifiers.every(function (input) { return input.reportValidity(); })) throw new Error('Use whole-number modifiers from 0 to 100');
+                        var picks = rows.map(function (row, i) {
+                            return { job_id: row.job.job_id, priority_modifier: Number(modifiers[i].value) };
+                        });
+                        var removed = data.top5.filter(function (job) {
+                            return !picks.some(function (pick) { return pick.job_id === job.job_id; });
+                        }).map(function (job) { return job.job_id; });
+                        var changed = picks.some(function (pick) { return original.get(pick.job_id) !== pick.priority_modifier; }) ||
+                            removed.some(function (id) { return original.get(id) !== 0; });
+                        if (!changed) return { unchanged: true };
+                        var actions = dialog.querySelectorAll('.dialog-actions button');
+                        actions.forEach(function (action) { action.disabled = true; });
+                        try {
+                            var reason = await U.promptDialog('Save Top 5 changes?', {
+                                label: 'Reason (recorded for every modifier change)', placeholder: 'e.g. Customer schedule',
+                                confirmLabel: 'Save Top 5', requiredMessage: 'A reason is required'
+                            });
+                            // Rejecting with an empty message keeps this dialog and its edits open.
+                            if (reason === null) throw new Error('');
+                            return await API.setTop5({ rows: picks, removed: removed, reason: reason });
+                        } finally {
+                            actions.forEach(function (action) { action.disabled = false; });
+                        }
+                    }
+                });
+                if (!result) return;
+                if (result.unchanged) { U.toast('No changes'); return; }
+                loaded.jobs = false;
+                await loadTop5();
+                if (result.displaced_by.length) {
+                    var names = result.displaced_by.map(function (job) { return 'S' + job.s_number; }).join(', ');
+                    U.toast(names + (result.displaced_by.length === 1 ? ' ranks' : ' rank') +
+                        ' above your pick and took a Top 5 place. Raise the row’s modifier to keep your pick.', { type: 'warning' });
+                } else U.toast('Top 5 saved', { type: 'success' });
+            } catch (err) {
+                U.toast(err.message, { type: 'error' });
+            } finally {
+                button.disabled = false;
+            }
+        }
+
+        function jobLabel(job) { return 'S' + job.s_number + ' — ' + (job.title || ''); }
+
+        function bindTop5Picker(dialog, row, rows, candidates, index) {
+            var input = dialog.querySelector('#top5Job' + index);
+            var list = dialog.querySelector('#top5Options' + index);
+            var editing = false, matches = [], highlight = 0;
+
+            function restore() {
+                editing = false;
+                input.value = jobLabel(row.job);
+                list.classList.add('hidden');
+                input.setAttribute('aria-expanded', 'false');
+                input.removeAttribute('aria-activedescendant');
+            }
+            function pick(job) {
+                row.job = job;
+                // The modifier input belongs to the row, so leave it untouched.
+                restore();
+            }
+            function render() {
+                var query = input.value.trim().toLowerCase();
+                var numberQuery = query.replace(/^s/, '');
+                matches = candidates.filter(function (job) {
+                    return !rows.some(function (other) { return other !== row && other.job.job_id === job.job_id; }) &&
+                        (String(job.s_number).toLowerCase().includes(numberQuery) || (job.title || '').toLowerCase().includes(query));
+                });
+                highlight = Math.max(0, Math.min(highlight, matches.length - 1));
+                list.innerHTML = matches.map(function (job, i) {
+                    return '<div class="top5-option" id="top5Option' + index + '-' + i + '" role="option" aria-selected="' + (i === highlight) + '">' +
+                        esc(jobLabel(job)) + '<div class="muted">Modifier ' + job.priority_modifier + ' · Score ' + job.priority_score + '</div></div>';
+                }).join('') || '<div class="top5-option muted" role="status">No matching jobs</div>';
+                list.classList.remove('hidden');
+                input.setAttribute('aria-expanded', 'true');
+                input.removeAttribute('aria-activedescendant');
+                list.querySelectorAll('[role="option"]').forEach(function (option, i) {
+                    option.addEventListener('mousedown', function (e) { e.preventDefault(); });
+                    option.addEventListener('click', function () { pick(matches[i]); });
+                });
+                if (matches.length) {
+                    var active = list.querySelector('[aria-selected="true"]');
+                    input.setAttribute('aria-activedescendant', active.id);
+                    active.scrollIntoView({ block: 'nearest' });
+                }
+            }
+            function begin() {
+                if (editing) return;
+                editing = true;
+                input.value = '';
+                highlight = 0;
+                render();
+            }
+            input.addEventListener('focus', begin);
+            input.addEventListener('click', begin);
+            input.addEventListener('beforeinput', begin);
+            input.addEventListener('input', function () { editing = true; highlight = 0; render(); });
+            input.addEventListener('blur', restore);
+            input.addEventListener('keydown', function (e) {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (editing && matches.length) pick(matches[highlight]);
+                } else if (e.key === 'Escape' && editing) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    restore();
+                } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    if (!editing) begin();
+                    else { highlight = (highlight + (e.key === 'ArrowDown' ? 1 : -1) + matches.length) % (matches.length || 1); render(); }
+                }
+            });
         }
 
         async function loadAudit() {
