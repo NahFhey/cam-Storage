@@ -12,7 +12,7 @@ from app.cache import cache
 from app.deps import get_admin_user
 from app.schemas import PriorityModifier, Top5Update
 from app.utils import fetch_all, fetch_one, record_priority_change
-from business_logic import (PRIORITY_BOOST_RULES, PRIORITY_EMERGENCY_KEYS,
+from business_logic import (PRIORITY_ALWAYS_WITH, PRIORITY_BOOST_RULES, PRIORITY_EMERGENCY_KEYS,
                             PRIORITY_MUTUALLY_EXCLUSIVE, calculate_priority,
                             generate_all_jobs_ranked, generate_hot_list)
 from database import get_config_value, get_db, set_config_value
@@ -55,6 +55,7 @@ def _score_breakdown_text(segments):
 async def get_priority_rules():
     """Public scoring reference, computed without reading or changing job data."""
     modifier_schema = TypeAdapter(PriorityModifier).json_schema()
+    boosts_by_key = {rule['key']: rule for rule in PRIORITY_BOOST_RULES}
     # Both emergency rules must have the same boost to describe a single value.
     emergency_points, = {rule['points'] for rule in PRIORITY_BOOST_RULES
                          if rule['key'] in PRIORITY_EMERGENCY_KEYS}
@@ -82,6 +83,9 @@ async def get_priority_rules():
         'modifier': {'min': modifier_schema['minimum'], 'max': modifier_schema['maximum']},
         'boosts': PRIORITY_BOOST_RULES,
         'mutually_exclusive': PRIORITY_MUTUALLY_EXCLUSIVE,
+        'always_with': [{'key': key, 'with': other,
+                         'points': boosts_by_key[key]['points'] + boosts_by_key[other]['points']}
+                        for key, other in PRIORITY_ALWAYS_WITH],
         'emergency_keys': PRIORITY_EMERGENCY_KEYS,
         'emergency_points': emergency_points,
         'examples': examples,

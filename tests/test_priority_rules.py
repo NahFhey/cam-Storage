@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BASELINE = dict(available_sets=2, refill_count=0, priority_level='low')
 RULE_INPUTS = {
     'all_in_sharpen': {'all_in_sharpen': True},
-    'no_cabinet_with_active_set': {'no_cabinet_with_active_set': True},
+    'no_cabinet_with_active_set': {'no_cabinet_with_active_set': True, 'available_sets': 0},
     'no_sets_ready': {'available_sets': 0},
     'one_set_ready': {'available_sets': 1},
     'has_blocked_position': {'has_blocked_position': True},
@@ -46,10 +46,12 @@ def test_every_published_boost_fires_with_its_exact_points(client, key):
     rules = client.get('/api/priority-rules').json()
     assert {rule['key'] for rule in rules['boosts']} == set(RULE_INPUTS)
     rule = next(rule for rule in rules['boosts'] if rule['key'] == key)
-    baseline = calculate_priority(**BASELINE)
+    baseline_inputs = BASELINE | ({'available_sets': 0} if key == 'no_cabinet_with_active_set' else {})
+    baseline = calculate_priority(**baseline_inputs)
     actual = calculate_priority(**(BASELINE | RULE_INPUTS[key]))
     assert actual[1] - baseline[1] == rule['points']
-    assert actual[3]['boosts'] == [{'label': rule['label'], 'points': rule['points']}]
+    expected = [{'label': rule['label'], 'points': rule['points']}] + baseline[3]['boosts']
+    assert actual[3]['boosts'] == expected
     assert rule['condition']
 
 

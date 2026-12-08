@@ -168,7 +168,6 @@
         // Priority
         priorityRules: function () { return request('/priority-rules'); },
         hotList: function () { return request('/hot-list'); },
-        setPriorityModifier: function (jobId, body) { return request('/jobs/' + jobId + '/priority-modifier', { method: 'PUT', json: body }); },
         top5: function () { return request('/top5'); },
         setTop5: function (body) { return request('/top5', { method: 'PUT', json: body }); },
         priorityChanges: function (params) { return request('/priority-changes' + qs(params)); },

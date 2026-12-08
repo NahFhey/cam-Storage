@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from app.cache import cache
 from app.deps import get_admin_user
 from app.limiter import limiter
-from app.schemas import JobCreate, JobUpdate, PriorityModifierUpdate
+from app.schemas import JobCreate, JobUpdate
 from app.utils import (CAM_ITEM_COLUMNS, JOB_COLUMNS, fetch_all, fetch_one, record_priority_change,
                        require_one, update_row)
 from business_logic import get_tool_stats
@@ -90,26 +90,11 @@ async def update_job(job_id: int, job: JobUpdate, db: aiosqlite.Connection = Dep
 
 
 @router.put("/{job_id}/priority-modifier")
-async def set_priority_modifier(job_id: int, body: PriorityModifierUpdate,
-                                db: aiosqlite.Connection = Depends(get_db),
+async def set_priority_modifier(job_id: int,
                                 admin_user: dict = Depends(get_admin_user)):
-    """Change the admin adjustment with a required reason and an audit row."""
-    # Serialize read/update so concurrent changes record the actual old value.
-    await db.execute("BEGIN IMMEDIATE")
-    existing = await _get_job_or_404(db, job_id)
-    old = int(existing['priority_modifier'] or 0)
-    new = body.priority_modifier
-    if old == new:
-        await db.commit()
-        return {"success": True, "changed": False}
-    reason = (body.reason or '').strip()
-    if not reason:
-        raise HTTPException(status_code=400, detail="Reason is required when changing the Top 5 Modifier")
-    await record_priority_change(db, job_id, admin_user, str(old), str(new), reason,
-                                 body.source, kind='modifier')
-    await db.commit()
-    cache.invalidate()
-    return {"success": True, "changed": True, "job_id": job_id, "old": old, "new": new}
+    """Keep old clients from changing a Top 5 Modifier outside the popup."""
+    raise HTTPException(status_code=409, detail=(
+        "The Top 5 Modifier is set in the Set Top 5 popup on the admin Top 5 tab"))
 
 
 @router.delete("/{job_id}")

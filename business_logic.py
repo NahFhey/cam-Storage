@@ -8,6 +8,7 @@ Business logic for CAM tracking operations:
 import logging
 import json
 from collections import Counter
+from functools import cmp_to_key
 from uuid import uuid4
 from math import floor
 from typing import Dict, List, Optional, Tuple
@@ -52,9 +53,9 @@ async def _insert_move(db, cam_item_id: int, from_station: str, to_station: str,
                        operator: str, notes: Optional[str] = None,
                        material_removed: Optional[float] = None, batch_id: str = None, undo_state: str = None) -> int:
     cursor = await db.execute(
-        """INSERT INTO moves (cam_item_id, from_station, to_station, operator, notes, material_removed, batch_id, undo_state)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-        (cam_item_id, from_station, to_station, operator, notes, material_removed, batch_id, undo_state)
+        """INSERT INTO moves (cam_item_id, from_station, to_station, operator, notes, material_removed, batch_id, undo_state, moved_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT status_updated_at FROM cam_items WHERE id = ?))""",
+        (cam_item_id, from_station, to_station, operator, notes, material_removed, batch_id, undo_state, cam_item_id)
     )
     return cursor.lastrowid
 
@@ -419,6 +420,7 @@ PRIORITY_BOOST_RULES = (
      'condition': 'At least 3 tools for the job are in Refill.'},
 )
 PRIORITY_MUTUALLY_EXCLUSIVE = (('no_sets_ready', 'one_set_ready'),)
+PRIORITY_ALWAYS_WITH = (('no_cabinet_with_active_set', 'no_sets_ready'),)
 PRIORITY_EMERGENCY_KEYS = ('all_in_sharpen', 'has_blocked_position')
 _PRIORITY_BOOSTS_BY_KEY = {rule['key']: rule for rule in PRIORITY_BOOST_RULES}
 
@@ -447,7 +449,8 @@ def calculate_priority(available_sets: int, refill_count: int, priority_level: s
 
     if all_in_sharpen:
         add_boost('all_in_sharpen')
-    if no_cabinet_with_active_set:
+    # No cabinet stock implies no ready sets; ignore a contradictory no-stock flag.
+    if no_cabinet_with_active_set and available_sets == 0:
         add_boost('no_cabinet_with_active_set')
     if available_sets == 0:
         add_boost('no_sets_ready')
@@ -487,7 +490,8 @@ _JOB_RANKING_SQL = """
             COUNT(CASE WHEN c.status_station = 'sharpen' THEN 1 END) as sharpen_count,
             COUNT(CASE WHEN c.status_station = 'cabinet' THEN 1 END) as cabinet_count,
             COUNT(CASE WHEN c.status_station = 'refill' THEN 1 END) as refill_count,
-            MIN(c.status_updated_at) as oldest_update
+            MIN(c.status_updated_at) as oldest_update,
+            MIN(CASE WHEN c.status_station = 'sharpen' THEN c.status_updated_at END) as sharpen_since
         FROM jobs j
         LEFT JOIN cam_items c ON j.id = c.job_id
         GROUP BY j.id
@@ -499,25 +503,34 @@ _JOB_RANKING_SQL = """
         HAVING COUNT(*) = COUNT(CASE WHEN status_station = 'active' THEN 1 END)
            AND COUNT(*) > 0
     ),
-    blocked_positions AS (
-        SELECT DISTINCT job_id
+    blocked_cam_positions AS (
+        SELECT job_id, cam_no,
+               COUNT(CASE WHEN status_station = 'sharpen' THEN 1 END) as sharpen_count
         FROM cam_items
         GROUP BY job_id, cam_no
         HAVING COUNT(*) = COUNT(CASE WHEN status_station IN ('refill', 'sharpen') THEN 1 END)
            AND COUNT(*) > 0
+    ),
+    blocked_positions AS (
+        SELECT job_id,
+               MAX(CASE WHEN sharpen_count = 0 THEN 1 ELSE 0 END) as blocked_waiting_on_refill
+        FROM blocked_cam_positions
+        GROUP BY job_id
     )
     SELECT
         js.*,
         CASE WHEN cas.job_id IS NOT NULL THEN 1 ELSE 0 END as has_complete_active_set,
-        CASE WHEN bp.job_id IS NOT NULL THEN 1 ELSE 0 END as has_blocked_position
+        CASE WHEN bp.job_id IS NOT NULL THEN 1 ELSE 0 END as has_blocked_position,
+        COALESCE(bp.blocked_waiting_on_refill, 0) as blocked_waiting_on_refill
     FROM job_stats js
     LEFT JOIN complete_active_sets cas ON js.id = cas.job_id
     LEFT JOIN blocked_positions bp ON js.id = bp.job_id
 """
 
-# Hot list only shows jobs with work waiting in sharpen and not fully stocked
+# Show everything needing attention: work in Sharpen plus every stopped line,
+# including blocked positions whose copies are all in Refill. Hide all-Cabinet jobs.
 _HOT_LIST_FILTER = """
-    WHERE js.sharpen_count > 0
+    WHERE (js.sharpen_count > 0 OR bp.job_id IS NOT NULL)
       AND NOT (js.total_count > 0 AND js.cabinet_count = js.total_count)
 """
 
@@ -554,30 +567,46 @@ def _rank_job(job: Dict) -> Dict:
         "priority_label": label,
         "all_in_sharpen": all_in_sharpen,
         "has_blocked_position": has_blocked_position,
+        "blocked_waiting_on_refill": job['blocked_waiting_on_refill'] == 1,
         "available_sets": job['available_sets'],
         "total_count": job['total_count'],
         "active_count": job['active_count'],
         "sharpen_count": job['sharpen_count'],
         "cabinet_count": job['cabinet_count'],
         "refill_count": job['refill_count'],
-        "oldest_update": job['oldest_update']
+        "oldest_update": job['oldest_update'],
+        "sharpen_since": job['sharpen_since']
     }
+
+
+def _compare_s_numbers(left: str, right: str) -> int:
+    if left.isdigit() and right.isdigit():
+        numeric = (int(left) > int(right)) - (int(left) < int(right))
+        if numeric:
+            return numeric
+    return (left > right) - (left < right)
+
+
+_s_number_order = cmp_to_key(_compare_s_numbers)
 
 
 async def _rank_jobs(db, hot_only: bool) -> List[Dict]:
     sql = _JOB_RANKING_SQL + (_HOT_LIST_FILTER if hot_only else "")
     cursor = await db.execute(sql)
     ranked = [_rank_job(dict(row)) for row in await cursor.fetchall()]
-    ranked.sort(key=lambda x: (-x['priority_score'], -x['base_priority']))
+    ranked.sort(key=lambda x: (-x['priority_score'], -x['base_priority'],
+                               x['sharpen_count'] == 0, x['sharpen_since'] or '',
+                               _s_number_order(x['s_number'])))
     return ranked
 
 
 async def generate_hot_list(db) -> List[Dict]:
     """
-    Priority queue of jobs that need sharpening attention.
-
-    Only jobs with at least one cam in sharpen are shown, and jobs whose cams
-    are all in the cabinet are hidden. Sorted by priority score (descending).
+    Everything needing attention, stopped lines first: jobs with tools waiting
+    in Sharpen plus every stopped line, even with nothing in Sharpen. A blocked
+    position with every copy in Refill is flagged as waiting on Refill.
+    All-Cabinet jobs stay hidden. Score ties use Priority Level, Sharpen presence,
+    oldest entry into Sharpen, then S-number.
     """
     return await _rank_jobs(db, hot_only=True)
 

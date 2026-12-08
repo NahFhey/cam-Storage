@@ -2,6 +2,7 @@
 Database schema and initialization for CAM Tracking Kiosk
 """
 import sqlite3
+import json
 import asyncio
 import aiosqlite
 import hashlib
@@ -101,6 +102,29 @@ async def reset_pool():
     if _pool is not None:
         await _pool.close_all()
         _pool = None
+
+# Shared by new databases and the source-CHECK migration.
+PRIORITY_CHANGES_TABLE_SQL = """
+CREATE TABLE IF NOT EXISTS priority_changes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id INTEGER NOT NULL,
+    changed_by_user_id INTEGER NOT NULL,
+    changed_by_username TEXT NOT NULL,
+    old_priority TEXT NOT NULL,
+    new_priority TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT 'all_jobs' CHECK(source IN ('all_jobs', 'top5', 'migration')),
+    kind TEXT NOT NULL DEFAULT 'level' CHECK(kind IN ('level', 'modifier')),
+    changed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (job_id) REFERENCES jobs(id) ON DELETE CASCADE,
+    FOREIGN KEY (changed_by_user_id) REFERENCES users(id)
+);
+"""
+PRIORITY_CHANGES_INDEX_SQL = (
+    'CREATE INDEX IF NOT EXISTS idx_priority_changes_job ON priority_changes(job_id);',
+    'CREATE INDEX IF NOT EXISTS idx_priority_changes_time ON priority_changes(changed_at DESC);',
+    'CREATE INDEX IF NOT EXISTS idx_priority_changes_user ON priority_changes(changed_by_user_id);',
+)
 
 # SQL schema definition
 SCHEMA_SQL = """
@@ -220,25 +244,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
 
 -- Priority changes audit log: tracks every priority change with reason
-CREATE TABLE IF NOT EXISTS priority_changes (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    job_id INTEGER NOT NULL,
-    changed_by_user_id INTEGER NOT NULL,
-    changed_by_username TEXT NOT NULL,
-    old_priority TEXT NOT NULL,
-    new_priority TEXT NOT NULL,
-    reason TEXT NOT NULL,
-    source TEXT NOT NULL DEFAULT 'all_jobs' CHECK(source IN ('all_jobs', 'top5')),
-    kind TEXT NOT NULL DEFAULT 'level' CHECK(kind IN ('level', 'modifier')),
-    changed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (job_id) REFERENCES jobs(id) ON DELETE CASCADE,
-    FOREIGN KEY (changed_by_user_id) REFERENCES users(id)
-);
-
-CREATE INDEX IF NOT EXISTS idx_priority_changes_job ON priority_changes(job_id);
-CREATE INDEX IF NOT EXISTS idx_priority_changes_time ON priority_changes(changed_at DESC);
-CREATE INDEX IF NOT EXISTS idx_priority_changes_user ON priority_changes(changed_by_user_id);
-
+""" + PRIORITY_CHANGES_TABLE_SQL + '\n'.join(PRIORITY_CHANGES_INDEX_SQL) + """
 -- Insert default config values
 INSERT OR IGNORE INTO config (key, value) VALUES ('auto_bump_enabled', 'true');
 INSERT OR IGNORE INTO config (key, value) VALUES ('default_operator', 'kiosk');
@@ -374,6 +380,43 @@ def _migrate_lifespan_exclusion(cursor):
         logger.info(f"  Added exclude_from_avg; excluded {cursor.rowcount} open legacy lifespan(s)")
 
 
+def _migrate_priority_changes_source(conn):
+    sql = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='priority_changes'").fetchone()[0]
+    if "'migration'" in sql:
+        return
+    conn.execute(PRIORITY_CHANGES_TABLE_SQL.replace('IF NOT EXISTS priority_changes', 'priority_changes_new'))
+    columns = ('id, job_id, changed_by_user_id, changed_by_username, old_priority, '
+               'new_priority, reason, source, kind, changed_at')
+    conn.execute(f'INSERT INTO priority_changes_new ({columns}) SELECT {columns} FROM priority_changes')
+    conn.execute('DROP TABLE priority_changes')
+    conn.execute('ALTER TABLE priority_changes_new RENAME TO priority_changes')
+    for index_sql in PRIORITY_CHANGES_INDEX_SQL:
+        conn.execute(index_sql)
+    logger.info("  Rebuilt priority_changes to allow migration history")
+
+
+def _reset_non_top5_modifiers(conn):
+    row = conn.execute("SELECT value FROM config WHERE key = 'top5_list'").fetchone()
+    try:
+        stored = json.loads(row[0]) if row else {}
+        ids = stored.get('job_ids', [])
+        top5_ids = {job_id for job_id in ids if type(job_id) is int} if isinstance(ids, list) else set()
+    except (ValueError, TypeError, AttributeError):
+        top5_ids = set()
+    resets = [(job_id, old) for job_id, old in conn.execute(
+        'SELECT id, priority_modifier FROM jobs WHERE priority_modifier != 0 ORDER BY id')
+        if job_id not in top5_ids]
+    if resets:
+        admin_id, = conn.execute("SELECT id FROM users WHERE role = 'admin' ORDER BY id LIMIT 1").fetchone()
+        for job_id, old in resets:
+            conn.execute("""INSERT INTO priority_changes
+                (job_id, changed_by_user_id, changed_by_username, old_priority, new_priority, reason, source, kind)
+                VALUES (?, ?, 'system', ?, '0', 'Not in the Top 5', 'migration', 'modifier')""",
+                (job_id, admin_id, str(old)))
+            conn.execute('UPDATE jobs SET priority_modifier = 0 WHERE id = ?', (job_id,))
+    logger.info("  Reset Top 5 Modifier for %d job(s) not in the Top 5", len(resets))
+
+
 def migrate_database(db_path: str = None):
     """Bring an existing database up to the current schema (idempotent)."""
     if db_path is None:
@@ -418,8 +461,15 @@ def migrate_database(db_path: str = None):
         _backfill_lifespans(cursor)
 
     conn.commit()
-    ensure_default_admin(conn)
-    conn.close()
+    try:
+        ensure_default_admin(conn)
+        # The rebuild and audited resets succeed or roll back together.
+        with conn:
+            conn.execute('BEGIN IMMEDIATE')
+            _migrate_priority_changes_source(conn)
+            _reset_non_top5_modifiers(conn)
+    finally:
+        conn.close()
     logger.info("Database migration complete")
 
 

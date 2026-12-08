@@ -14,7 +14,7 @@
         <div class="page-header">
             <div>
                 <h1>Hot list</h1>
-                <p>Jobs with tools waiting on sharpening, most urgent first.</p>
+                <p>Everything needing attention, stopped lines first: tools waiting in Sharpen, plus every stopped line even with nothing in Sharpen. A blocked position whose copies are all in Refill shows "Blocked: waiting on Refill".</p>
             </div>
             <div class="page-actions">
                 <span class="live-dot" id="updatedAt">Loading…</span>
@@ -72,7 +72,7 @@
                 var quoted = function (boost) { return '"' + boost.label + '"'; };
                 el.innerHTML = '<p>' + U.keyword('score', 'Score') + ' = ' + U.keyword('level', 'Priority Level') + ' (' +
                     U.esc(first.label) + ' ' + U.esc(first.points) + ' → ' + U.esc(last.label) + ' ' + U.esc(last.points) + ') + ' +
-                    U.keyword('modifier', 'Top 5 Modifier') + ' (set by an admin, ' + U.esc(rules.modifier.min) + '–' +
+                    U.keyword('modifier', 'Top 5 Modifier') + ' (only for Top 5 jobs, set in the Set Top 5 popup, ' + U.esc(rules.modifier.min) + '–' +
                     U.esc(rules.modifier.max) + ') + ' + U.keyword('boost', 'automatic boosts') + ':</p><ul style="margin:0.35rem 0 0.5rem 1.1rem">' +
                     rules.boosts.map(function (boost) {
                         var kind = rules.emergency_keys.indexOf(boost.key) >= 0 ? 'emergency' : 'boost';
@@ -80,7 +80,13 @@
                     }).join('') + '</ul><p>' + rules.mutually_exclusive.map(function (pair) {
                         return 'The set-count boosts ' + pair.map(function (key) { return U.keyword('boost', quoted(byKey[key])); }).join(' and ') +
                             ' are either/or.';
-                    }).join(' ') + ' The ' + U.keyword('emergency', '+' + rules.emergency_points) + ' boosts are emergencies: a stopped line.</p>';
+                    }).join(' ') + ' The ' + U.keyword('emergency', '+' + rules.emergency_points) + ' boosts are emergencies: a stopped line.</p>' +
+                    rules.always_with.map(function (pair) {
+                        return '<p>' + U.keyword('boost', quoted(byKey[pair.key])) + ' always applies with ' +
+                            U.keyword('boost', quoted(byKey[pair.with])) + ': no Cabinet stock means no ready set, so together they add ' +
+                            U.keyword('boost', '+' + pair.points) + '.</p>';
+                    }).join('') +
+                    '<p>The Hot List shows everything needing attention, stopped lines first: jobs with tools waiting in Sharpen, plus every stopped line even with nothing in Sharpen. A blocked position whose copies are all in Refill shows "Blocked: waiting on Refill".</p>';
             } catch (err) {
                 el.innerHTML = U.inlineAlert('Current ranking rules could not be loaded. ' + err.message, 'error');
             }
@@ -100,7 +106,9 @@
                     { key: 'base_priority', label: 'Priority', render: function (j) { return U.priorityBadge(j.priority_level); } },
                     { key: 'priority_score', label: 'Score', className: 'num', render: function (j) { return '<strong>' + j.priority_score + '</strong>'; } },
                     { key: 'flags', label: 'Flags', sortable: false, render: function (j) {
-                        return (j.has_blocked_position ? '<span class="flag" title="A cam position has no usable copy in any set">' + U.icon('alert') + 'Blocked</span> ' : '') +
+                        return (j.has_blocked_position ? '<span class="flag" title="' +
+                            U.esc(j.blocked_waiting_on_refill ? 'Every copy of a cam position is in Refill; nothing to sharpen' : 'A cam position has no usable copy in any set') + '">' +
+                            U.icon('alert') + U.esc(j.blocked_waiting_on_refill ? 'Blocked: waiting on Refill' : 'Blocked') + '</span> ' : '') +
                             (j.all_in_sharpen ? '<span class="flag flag-warning">All in sharpen</span>' : '') || '<span class="muted">—</span>';
                     } },
                     { key: 'available_sets', label: 'Sets ready', className: 'num', render: function (j) {
@@ -117,7 +125,7 @@
                 var options = {
                     rows: list, sortKey: 'rank', ascending: true,
                     rowAttrs: function (j) { return 'class="is-clickable" data-job="' + j.job_id + '"'; },
-                    empty: U.emptyState('checkCircle', 'Nothing on the hot list', 'No job currently has tools waiting in Sharpen.'),
+                    empty: U.emptyState('checkCircle', 'Nothing on the hot list', 'No tools are waiting in Sharpen and no lines are stopped.'),
                     onRender: function (el) {
                         el.querySelectorAll('tr[data-job]').forEach(function (tr) {
                             tr.addEventListener('click', function () { location.href = '/static/job-detail.html?id=' + tr.dataset.job; });
