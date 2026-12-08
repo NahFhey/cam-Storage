@@ -21,14 +21,8 @@
 
         <section class="card" aria-labelledby="colorKey">
             <p class="card-title" id="colorKey">Color key</p>
-            <ul class="kw-legend">
-                <li><span class="kw kw-level">Priority Level</span></li>
-                <li><span class="kw kw-modifier">Top 5 Modifier</span></li>
-                <li><span class="kw kw-boost">"automatic boost rule"</span></li>
-                <li><span class="kw kw-emergency">emergency boost</span></li>
-                <li><span class="kw kw-score">Score</span></li>
-            </ul>
-            <p class="muted" style="margin:0.5rem 0 0">The same colors mark these terms on this page, in score breakdowns on the admin Top 5 tab and in the Hot List’s “How ranking works” box. The words always name the term, so the colors are only a help.</p>
+            <div id="colorKeyChips"></div>
+            <p class="muted" style="margin:0.5rem 0 0">The same colors mark these terms on this page, in score breakdowns on the admin Top 5 tab, in the Hot List’s “How ranking works” box, and in the color key above the Hot List and the Top 5 table. The words always name the term, so the colors are only a help.</p>
         </section>
 
         <section class="card">
@@ -80,6 +74,7 @@
     (async function () {
         'use strict';
         var U = UI, esc = U.esc, kw = U.keyword;
+        document.getElementById('colorKeyChips').innerHTML = U.colorKey({ label: false });
         function quoted(boost) { return '"' + boost.label + '"'; }
         try {
             var rules = await API.priorityRules();

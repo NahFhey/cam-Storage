@@ -165,3 +165,19 @@ def test_tour_remains_independent_of_priority_help_and_rules():
     assert 'priority-help' not in tour
     assert '/api/priority-rules' not in tour
     assert 'priorityRules' not in tour
+
+
+def test_color_key_has_one_home_and_shows_on_hot_list_top5_and_help():
+    ui = (ROOT / 'static/js/ui.js').read_text()
+    for kind, text in [('level', 'Priority Level'), ('modifier', 'Top 5 Modifier'),
+                       ('boost', '"automatic boost rule"'), ('emergency', 'emergency boost'), ('score', 'Score')]:
+        assert f"['{kind}', '{text}']" in ui
+    pages = {name: (ROOT / f'static/{name}').read_text() for name in ('hot-list.html', 'admin.html', 'priority-help.html')}
+    for name, html in pages.items():
+        assert 'U.colorKey(' in html, name
+        assert 'kw-legend' not in html, f'{name} copies the key markup instead of using UI.colorKey'
+    hot = pages['hot-list.html']
+    assert hot.index('id="hotListColorKey"') < hot.index('id="hotList"')
+    assert 'U.colorKey({ withLink: true })' in hot
+    admin = pages['admin.html']
+    assert admin.index('id="top5ColorKey"') < admin.index('id="top5Table"')

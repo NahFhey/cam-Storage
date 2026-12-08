@@ -104,6 +104,7 @@
                         <button type="button" class="btn" id="refreshTop5Btn"></button>
                     </div>
                 </div>
+                <div id="top5ColorKey"></div>
                 <div id="top5Table"><div class="spinner"></div></div>
             </div>
 
@@ -192,6 +193,7 @@
         'use strict';
         var U = UI;
         var esc = U.esc;
+        document.getElementById('top5ColorKey').innerHTML = U.colorKey();
         var allJobs = [];
         var loaded = {};
 
