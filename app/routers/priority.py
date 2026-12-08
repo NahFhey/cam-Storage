@@ -22,11 +22,33 @@ router = APIRouter(prefix="/api")
 TOP5_SIZE = 5
 
 
-def _score_breakdown_text(breakdown, score):
-    """The same plain-text formula for admin rows and public worked examples."""
-    parts = [f"{breakdown['level']} level", f"{breakdown['modifier']} modifier"]
-    parts.extend(f"{boost['points']} {boost['label']}" for boost in breakdown['boosts'])
-    return ' + '.join(parts) + f' = {score}'
+_EMERGENCY_LABELS = {rule['label'] for rule in PRIORITY_BOOST_RULES
+                     if rule['key'] in PRIORITY_EMERGENCY_KEYS}
+
+
+def _score_breakdown_segments(breakdown, score):
+    """The one home of the score formula shown to users.
+
+    Returns [{'kind', 'text'}] segments for admin rows and public worked
+    examples. Kinds: level, modifier, boost, emergency, op, score. The client
+    colors each segment by kind; joining the texts gives the plain formula.
+    """
+    terms = [('level', f"{breakdown['level']} Priority Level"),
+             ('modifier', f"{breakdown['modifier']} Top 5 Modifier")]
+    terms.extend(('emergency' if boost['label'] in _EMERGENCY_LABELS else 'boost',
+                  f'{boost["points"]} "{boost["label"]}"') for boost in breakdown['boosts'])
+    segments = []
+    for kind, text in terms:
+        if segments:
+            segments.append({'kind': 'op', 'text': ' + '})
+        segments.append({'kind': kind, 'text': text})
+    segments.append({'kind': 'op', 'text': ' = '})
+    segments.append({'kind': 'score', 'text': str(score)})
+    return segments
+
+
+def _score_breakdown_text(segments):
+    return ''.join(segment['text'] for segment in segments)
 
 
 @router.get("/priority-rules")
@@ -37,9 +59,9 @@ async def get_priority_rules():
     emergency_points, = {rule['points'] for rule in PRIORITY_BOOST_RULES
                          if rule['key'] in PRIORITY_EMERGENCY_KEYS}
     example_inputs = (
-        ('Medium, one set ready', 'A Medium job has one complete set ready and no modifier.',
+        ('Medium, one set ready', 'A Medium job has one complete set ready and no Top 5 Modifier.',
          dict(available_sets=1, refill_count=0, priority_level='medium', priority_modifier=0)),
-        ('Low, admin modifier', 'A Low job has modifier 60 and one complete set ready.',
+        ('Low, Top 5 Modifier', 'A Low job has Top 5 Modifier 60 and one complete set ready.',
          dict(available_sets=1, refill_count=0, priority_level='low', priority_modifier=60)),
         ('Top, waiting on stock', 'A Top job has no sets ready and 3 tools in Refill.',
          dict(available_sets=0, refill_count=3, priority_level='top', priority_modifier=0)),
@@ -50,9 +72,10 @@ async def get_priority_rules():
     examples = []
     for name, description, inputs in example_inputs:
         _, score, _, breakdown = calculate_priority(**inputs)
+        segments = _score_breakdown_segments(breakdown, score)
         examples.append(dict(name=name, description=description, inputs=inputs,
                              score=score, breakdown=breakdown,
-                             text=_score_breakdown_text(breakdown, score)))
+                             segments=segments, text=_score_breakdown_text(segments)))
     return {
         'levels': [{'key': key, 'label': config.PRIORITY_LABELS[key], 'points': points}
                    for key, points in sorted(config.PRIORITY_VALUES.items(), key=lambda item: item[1])],
@@ -92,10 +115,13 @@ def _top5_payload(ranked, stored):
     selected = [jobs[job_id] for job_id in stored['job_ids'] if job_id in jobs]
     candidate_fields = ('job_id', 's_number', 'title', 'priority_level',
                         'priority_modifier', 'priority_score')
+    top5 = []
+    for slot, job in enumerate(selected, 1):
+        segments = _score_breakdown_segments(job['score_breakdown'], job['priority_score'])
+        top5.append(dict(job, slot=slot, score_breakdown_segments=segments,
+                         score_breakdown_text=_score_breakdown_text(segments)))
     return {
-        'top5': [dict(job, slot=slot,
-                      score_breakdown_text=_score_breakdown_text(job['score_breakdown'], job['priority_score']))
-                 for slot, job in enumerate(selected, 1)],
+        'top5': top5,
         'candidates': [dict({key: job[key] for key in candidate_fields},
                             is_emergency=_is_emergency(job)) for job in ranked],
         'set_by': stored['set_by'],
@@ -159,7 +185,7 @@ async def set_top5(body: Top5Update, db: aiosqlite.Connection = Depends(get_db),
                    if jobs[job_id]['priority_modifier'] != value]
         reason = (body.reason or '').strip()
         if changes and not reason:
-            raise HTTPException(status_code=400, detail="Reason is required when changing the priority modifier")
+            raise HTTPException(status_code=400, detail="Reason is required when changing the Top 5 Modifier")
         for change in changes:
             await record_priority_change(db, change['job_id'], admin_user,
                                          str(change['old']), str(change['new']), reason,

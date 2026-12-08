@@ -97,6 +97,18 @@
         return '<span class="badge pr-' + level + '">' + esc(capitalize(level)) + '</span>';
     }
 
+    /** A priority score keyword chip; kind is level, modifier, boost, emergency or score. */
+    var KEYWORD_KINDS = ['level', 'modifier', 'boost', 'emergency', 'score'];
+    function keyword(kind, text) {
+        if (KEYWORD_KINDS.indexOf(kind) < 0) return esc(text);
+        return '<span class="kw kw-' + kind + '">' + esc(text) + '</span>';
+    }
+
+    /** Color a score breakdown from the server's segments; the server owns the wording. */
+    function scoreBreakdown(segments) {
+        return (segments || []).map(function (segment) { return keyword(segment.kind, segment.text); }).join('');
+    }
+
     /** "S1793 · Set 1 · Cam 2" */
     function toolId(sNumber, setNo, camNo) {
         var parts = ['S' + esc(sNumber)];
@@ -554,7 +566,7 @@
     global.UI = {
         esc: esc, icon: icon,
         STATIONS: STATIONS, STATION_META: STATION_META, PRIORITIES: PRIORITIES,
-        stationLabel: stationLabel, stationBadge: stationBadge, priorityBadge: priorityBadge, capitalize: capitalize,
+        stationLabel: stationLabel, stationBadge: stationBadge, priorityBadge: priorityBadge, keyword: keyword, scoreBreakdown: scoreBreakdown, capitalize: capitalize,
         toolId: toolId, toolIdText: toolIdText, inches: inches, number: number,
         meter: meter, lifeSeverity: lifeSeverity, stackbar: stackbar, stationLegend: stationLegend,
         parseDate: parseDate, formatDateTime: formatDateTime, formatDate: formatDate, formatDay: formatDay,

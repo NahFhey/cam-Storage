@@ -75,10 +75,24 @@ def test_examples_recalculate_inputs_and_match_admin_text(client):
         assert example['name'] and example['description']
         assert example['score'] == score
         assert example['breakdown'] == breakdown
-        parts = [f"{breakdown['level']} level", f"{breakdown['modifier']} modifier"]
-        parts += [f"{boost['points']} {boost['label']}" for boost in breakdown['boosts']]
+        parts = [f"{breakdown['level']} Priority Level", f"{breakdown['modifier']} Top 5 Modifier"]
+        parts += [f'{boost["points"]} "{boost["label"]}"' for boost in breakdown['boosts']]
         assert example['text'] == ' + '.join(parts) + f' = {score}'
-    assert examples[1]['text'] == '0 level + 60 modifier + 1 one set ready = 61'
+        assert example['text'] == ''.join(segment['text'] for segment in example['segments'])
+    assert examples[1]['text'] == '0 Priority Level + 60 Top 5 Modifier + 1 "one set ready" = 61'
+
+
+def test_breakdown_segments_mark_each_kind_of_term(client):
+    examples = {example['name']: example for example in client.get('/api/priority-rules').json()['examples']}
+    assert examples['Low, Top 5 Modifier']['segments'] == [
+        {'kind': 'level', 'text': '0 Priority Level'}, {'kind': 'op', 'text': ' + '},
+        {'kind': 'modifier', 'text': '60 Top 5 Modifier'}, {'kind': 'op', 'text': ' + '},
+        {'kind': 'boost', 'text': '1 "one set ready"'}, {'kind': 'op', 'text': ' = '},
+        {'kind': 'score', 'text': '61'}]
+    blocked = examples['Urgent, blocked position']
+    assert blocked['text'] == '3 Priority Level + 0 Top 5 Modifier + 2 "no sets ready" + 1000 "blocked cam position" = 1005'
+    assert [segment['kind'] for segment in blocked['segments'] if segment['kind'] != 'op'] == [
+        'level', 'modifier', 'boost', 'emergency', 'score']
 
 
 def test_admin_rows_share_the_example_text_formatter(client, auth_headers, test_db_path):
@@ -92,6 +106,7 @@ def test_admin_rows_share_the_example_text_formatter(client, auth_headers, test_
     assert row['score_breakdown'] == example['breakdown']
     assert row['priority_score'] == example['score']
     assert row['score_breakdown_text'] == example['text']
+    assert row['score_breakdown_segments'] == example['segments']
 
 
 @pytest.mark.parametrize('inputs,expected', [

@@ -25,7 +25,7 @@
     var hotInfo = [
         info('hot-list', '#summary', 'The hot list at a glance', 'The summary cards show jobs needing attention and their workload. Use them to gauge how much urgent work is waiting.'),
         info('hot-list', '#hotList thead', 'Read the ranked columns', 'Score and flags such as BLOCKED explain urgency; sets ready shows available replacements. Tools by station shows where the work is waiting.'),
-        info('hot-list', '#hotList + details', 'How ranking works', 'Score = level (Low 0 to Top 4) + a priority adjustment set by an admin + automatic boosts. A blocked cam position or every tool in Sharpen adds +1000; stock shortages add smaller boosts.', {ranking:true})
+        info('hot-list', '#hotList + details', 'How ranking works', 'Score = Priority Level (Low 0 to Top 4) + Top 5 Modifier (set by an admin) + automatic boosts. A "blocked cam position" or "all tools in Sharpen" adds +1000; stock shortages such as "no sets ready" or "3 or more tools in Refill" add smaller boosts.', {ranking:true})
     ];
     var jobInfo = [
         info('job', '#stationTiles', 'This job’s station totals', 'These totals cover every set of the job. Check whether enough sharpened tooling is available before planning a swap.'),
@@ -57,15 +57,15 @@
     ];
     var adminInfo = [
         info('admin', '#jobFilter', 'Find a job', 'Filter by S-number or title to locate a job quickly.', {tab:'jobs'}),
-        info('admin', '#newJobBtn', 'Create a job', 'New job adds an S-number, title and initial priority. Sample job changes are allowed in the demo.', {tab:'jobs'}),
+        info('admin', '#newJobBtn', 'Create a job', 'New job adds an S-number, title and initial Priority Level. Sample job changes are allowed in the demo.', {tab:'jobs'}),
         info('admin', '#jobsTable thead', 'Manage job records', 'The table opens jobs and provides edit and delete controls. Changes here affect sample shop records until Reset demo.', {tab:'jobs'}),
         info('admin', '#bulkForm .grid', 'Choose a job and sets', 'Select the job and number of sets to create. Existing tools are preserved.', {tab:'tools'}),
         info('admin', '#camRows', 'Define the cams', 'Each row defines a cam number, upper or lower cam position, and steel side. Every new set gets this layout.', {tab:'tools'}),
         info('admin', '#bulkForm .row-between', 'Preview and create tools', 'Check the preview before Create tools adds the sets and cams. These controls work on sample data in the demo.', {tab:'tools'}),
         info('admin', '#editJob', 'Edit existing tools', 'Choose a job to edit its cam records below. Tool edits save automatically, so check the selected job first.', {tab:'tools'}),
-        info('admin', '#top5Table', 'Read the Top 5', 'The Top 5 is the admin’s list for the day, in the admin’s order. Scores and stopped lines do not change it. The modifier feeds each job’s Hot List score, and the breakdown shows how that score adds up.', {tab:'top5'}),
-        info('admin', '#setTop5Btn', 'Set the Top 5', 'Swap jobs by typing a job number. Row 1 is #1; the order you set is the Top 5 order. The new job takes the row’s modifier and the old one goes to 0. You can edit each modifier, and one reason covers the save.', {tab:'top5'}),
-        info('admin', '#auditLog', 'Priority change history', 'The history records who changed priority and why. Use it to trace scheduling decisions.', {tab:'top5'}),
+        info('admin', '#top5Table', 'Read the Top 5', 'The Top 5 is the admin’s list for the day, in the admin’s order. Scores and stopped lines do not change it. The Top 5 Modifier feeds each job’s Hot List score, and the breakdown shows how that score adds up: Priority Level + Top 5 Modifier + automatic boosts.', {tab:'top5'}),
+        info('admin', '#setTop5Btn', 'Set the Top 5', 'Swap jobs by typing a job number. Row 1 is #1; the order you set is the Top 5 order. The new job takes the row’s Top 5 Modifier and the old one goes to 0. You can edit each Top 5 Modifier, and one reason covers the save.', {tab:'top5'}),
+        info('admin', '#auditLog', 'Priority change history', 'The history records who changed a Priority Level or Top 5 Modifier and why. Use it to trace scheduling decisions.', {tab:'top5'}),
         info('admin', '#escalationPeriod', 'Escalation period', 'Choose 7, 30 or 90 days for escalation analytics. Compare periods when reviewing repeated priority changes.', {tab:'top5'}),
         info('admin', '#escalation', 'Escalation analytics', 'Changes, frequently escalated jobs and transitions show where scheduling is unstable. Use them to review recurring urgency.', {tab:'top5'}),
         info('admin', '#newUserBtn', 'User creation is disabled here', 'In the real shop this adds an operator with a unique PIN. The public demo disables account creation to preserve shared access.', {tab:'users'}),

@@ -67,11 +67,20 @@
             try {
                 var rules = await API.priorityRules();
                 var first = rules.levels[0], last = rules.levels[rules.levels.length - 1];
-                el.innerHTML = 'Score = level (' + U.esc(first.label) + ' ' + U.esc(first.points) + ' → ' +
-                    U.esc(last.label) + ' ' + U.esc(last.points) + ') + a priority adjustment set by an admin + automatic boosts: ' +
+                var byKey = {};
+                rules.boosts.forEach(function (boost) { byKey[boost.key] = boost; });
+                var quoted = function (boost) { return '"' + boost.label + '"'; };
+                el.innerHTML = '<p>' + U.keyword('score', 'Score') + ' = ' + U.keyword('level', 'Priority Level') + ' (' +
+                    U.esc(first.label) + ' ' + U.esc(first.points) + ' → ' + U.esc(last.label) + ' ' + U.esc(last.points) + ') + ' +
+                    U.keyword('modifier', 'Top 5 Modifier') + ' (set by an admin, ' + U.esc(rules.modifier.min) + '–' +
+                    U.esc(rules.modifier.max) + ') + ' + U.keyword('boost', 'automatic boosts') + ':</p><ul style="margin:0.35rem 0 0.5rem 1.1rem">' +
                     rules.boosts.map(function (boost) {
-                        return '<strong>+' + U.esc(boost.points) + '</strong> ' + U.esc(boost.condition);
-                    }).join(' ') + ' The set-count boosts are either/or.';
+                        var kind = rules.emergency_keys.indexOf(boost.key) >= 0 ? 'emergency' : 'boost';
+                        return '<li>' + U.keyword(kind, '+' + boost.points + ' ' + quoted(boost)) + ' ' + U.esc(boost.condition) + '</li>';
+                    }).join('') + '</ul><p>' + rules.mutually_exclusive.map(function (pair) {
+                        return 'The set-count boosts ' + pair.map(function (key) { return U.keyword('boost', quoted(byKey[key])); }).join(' and ') +
+                            ' are either/or.';
+                    }).join(' ') + ' The ' + U.keyword('emergency', '+' + rules.emergency_points) + ' boosts are emergencies: a stopped line.</p>';
             } catch (err) {
                 el.innerHTML = U.inlineAlert('Current ranking rules could not be loaded. ' + err.message, 'error');
             }

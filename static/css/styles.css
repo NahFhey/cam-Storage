@@ -324,6 +324,20 @@ kbd {
 .flag svg.icon { width: 0.95em; height: 0.95em; }
 .flag-warning { background: var(--warning-soft); color: var(--warning); }
 
+/* Priority score keywords: one color per kind of term, same in every theme
+   because each pair comes from theme-aware variables. The words still say what
+   each term is; color only helps the eye find it. */
+.kw { padding: 0.05rem 0.35rem; border-radius: 5px; font-weight: 700;
+    -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.kw-level { background: var(--info-soft); color: var(--info); }
+.kw-modifier { background: var(--st-refill-tint); color: var(--st-refill-ink); }
+.kw-boost { background: var(--warning-soft); color: var(--warning); }
+.kw-emergency { background: var(--danger-soft); color: var(--danger); }
+.kw-score { background: var(--st-active-tint); color: var(--st-active-ink); }
+.kw-legend { display: flex; flex-wrap: wrap; gap: 0.4rem 0.6rem; align-items: center; margin: 0; padding: 0; list-style: none; }
+.kw-legend li { line-height: 1.9; }
+.score-breakdown .kw { line-height: 1.9; white-space: nowrap; }
+
 /* ========== Forms ========== */
 
 .field { display: grid; gap: 0.4rem; margin-bottom: 1rem; }

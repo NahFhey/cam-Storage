@@ -247,7 +247,7 @@ def test_batch_change_requires_reason_without_writes(client, auth_headers, shop,
     before = snapshot(test_db_path)
     response = client.put('/api/top5', headers=auth_headers, json=body)
     assert response.status_code == 400
-    assert response.json() == {'detail': 'Reason is required when changing the priority modifier'}
+    assert response.json() == {'detail': 'Reason is required when changing the Top 5 Modifier'}
     assert snapshot(test_db_path) == before
 
 

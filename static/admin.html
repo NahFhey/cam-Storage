@@ -96,7 +96,7 @@
                     <div>
                         <div class="card-title">Top 5 priority jobs</div>
                         <div id="top5SetBy" class="muted"></div>
-                        <div class="card-subtitle">The Top 5 is the admin’s list for the day, in the admin’s order. The modifier feeds each job’s Hot List score. Scores and stopped lines do not change the Top 5.</div>
+                        <div class="card-subtitle">The Top 5 is the admin’s list for the day, in the admin’s order. The Top 5 Modifier feeds each job’s Hot List score. Scores and stopped lines do not change the Top 5.</div>
                         <a id="priorityHelpLink" href="/static/priority-help.html">How the priority score works</a>
                     </div>
                     <div class="row">
@@ -254,7 +254,7 @@
                 '<input id="fSnum" class="input" inputmode="numeric" autocomplete="off" placeholder="e.g. 1793" autofocus></div>') +
                 '<div class="field"><label class="field-label" for="fTitle">Title <span class="muted">(optional)</span></label>' +
                 '<input id="fTitle" class="input" maxlength="200" value="' + esc(job.title || '') + '"' + (job.id ? ' autofocus' : '') + '></div>' +
-                (job.id ? '' : '<div class="field"><label class="field-label" for="fPriority">Priority</label><select id="fPriority" class="select">' + priorityOptions('low') + '</select></div>') +
+                (job.id ? '' : '<div class="field"><label class="field-label" for="fPriority">Priority Level</label><select id="fPriority" class="select">' + priorityOptions('low') + '</select></div>') +
                 '<div class="field"><label class="field-label" for="fNotes">Notes <span class="muted">(optional)</span></label>' +
                 '<textarea id="fNotes" class="textarea" maxlength="1000">' + esc(job.notes || '') + '</textarea></div>';
         }
@@ -305,10 +305,10 @@
                     return '<a href="/static/job-detail.html?id=' + j.id + '">' + U.toolId(j.s_number) + '</a>' +
                         (j.title ? '<div class="muted" style="font-size:0.88rem">' + esc(j.title) + '</div>' : '');
                 } },
-                { key: 'priority_level', label: 'Priority', sortValue: function (j) { return U.PRIORITIES.indexOf(j.priority_level); }, render: function (j) {
-                    return '<select class="select select-sm" data-priority="' + j.id + '" style="width:auto" aria-label="Priority for S' + esc(j.s_number) + '">' + priorityOptions(j.priority_level) + '</select>';
+                { key: 'priority_level', label: 'Priority Level', sortValue: function (j) { return U.PRIORITIES.indexOf(j.priority_level); }, render: function (j) {
+                    return '<select class="select select-sm" data-priority="' + j.id + '" style="width:auto" aria-label="Priority Level for S' + esc(j.s_number) + '">' + priorityOptions(j.priority_level) + '</select>';
                 } },
-                { key: 'priority_modifier', label: 'Modifier', render: modifierEditor },
+                { key: 'priority_modifier', label: 'Top 5 Modifier', render: modifierEditor },
                 { key: 'created_at', label: 'Created', render: function (j) { return '<span class="nowrap">' + U.formatDate(j.created_at) + '</span>'; } },
                 { key: null, label: '', className: 'text-right', render: function (j) {
                     return '<div class="row" style="justify-content:flex-end;gap:0.35rem;flex-wrap:nowrap">' +
@@ -333,8 +333,8 @@
                 sel.addEventListener('change', async function () {
                     var job = jobById(sel.dataset.priority);
                     var next = sel.value;
-                    var reason = await U.promptDialog('Change S' + job.s_number + ' to ' + U.capitalize(next) + '?', {
-                        label: 'Reason (recorded in the audit log)', placeholder: 'e.g. Customer expedite', confirmLabel: 'Change priority',
+                    var reason = await U.promptDialog('Change S' + job.s_number + ' Priority Level to ' + U.capitalize(next) + '?', {
+                        label: 'Reason (recorded in the audit log)', placeholder: 'e.g. Customer expedite', confirmLabel: 'Change Priority Level',
                         requiredMessage: 'A reason is required'
                     });
                     if (!reason) { sel.value = job.priority_level || 'low'; return; }
@@ -343,7 +343,7 @@
                         job.priority_level = next;
                         loaded.top5 = false;
                         flashRow(sel.closest('tr'));
-                        U.toast('S' + job.s_number + ' priority set to ' + U.capitalize(next), { type: 'success' });
+                        U.toast('S' + job.s_number + ' Priority Level set to ' + U.capitalize(next), { type: 'success' });
                     } catch (err) {
                         sel.value = job.priority_level || 'low';
                         U.toast(err.message, { type: 'error' });
@@ -524,7 +524,7 @@
             return '<form class="row" data-modifier-job="' + id + '">' +
                 '<input type="number" class="input select-sm modifier-input" data-modifier="' + id +
                 '" value="' + (job.priority_modifier || 0) + '" min="0" max="100" step="1" required' +
-                ' aria-label="Modifier for S' + esc(job.s_number) + '">' +
+                ' aria-label="Top 5 Modifier for S' + esc(job.s_number) + '">' +
                 '<button type="submit" class="btn btn-sm">Save</button></form>';
         }
 
@@ -541,16 +541,16 @@
                     var button = form.querySelector('button');
                     button.disabled = true;
                     try {
-                        var reason = await U.promptDialog('Change S' + job.s_number + ' modifier to ' + next + '?', {
+                        var reason = await U.promptDialog('Change S' + job.s_number + ' Top 5 Modifier to ' + next + '?', {
                             label: 'Reason (recorded in the audit log)', placeholder: 'e.g. Customer expedite',
-                            confirmLabel: 'Save modifier', requiredMessage: 'A reason is required'
+                            confirmLabel: 'Save Top 5 Modifier', requiredMessage: 'A reason is required'
                         });
                         if (!reason) { input.value = old; return; }
                         await API.setPriorityModifier(job.job_id || job.id, {
                             priority_modifier: next, reason: reason, source: source
                         });
                         job.priority_modifier = next;
-                        U.toast('S' + job.s_number + ' modifier set to ' + next, { type: 'success' });
+                        U.toast('S' + job.s_number + ' Top 5 Modifier set to ' + next, { type: 'success' });
                         if (source === 'top5') {
                             loaded.jobs = false;
                             await loadTop5();
@@ -583,13 +583,13 @@
         }
 
         function scoreBreakdown(job) {
-            return esc(job.score_breakdown_text);
+            return U.scoreBreakdown(job.score_breakdown_segments);
         }
 
         function renderTop5() {
             var el = document.getElementById('top5Table');
-            el.innerHTML = '<div class="table-wrap"><table class="table"><thead><tr><th>#</th><th>Job</th><th>Priority</th>' +
-                '<th>Score breakdown</th><th class="num">Score</th><th>Modifier</th></tr></thead><tbody>' +
+            el.innerHTML = '<div class="table-wrap"><table class="table"><thead><tr><th>#</th><th>Job</th><th>Priority Level</th>' +
+                '<th>Score breakdown</th><th class="num">Score</th><th class="num">Top 5 Modifier</th></tr></thead><tbody>' +
                 Array.from({ length: 5 }, function (_, i) {
                     var j = rankedJobs[i];
                     if (!j) return '<tr><td><span class="rank">' + (i + 1) + '</span></td>' +
@@ -599,8 +599,8 @@
                         (j.title ? '<div class="muted">' + esc(j.title) + '</div>' : '') + '</td>' +
                         '<td>' + U.priorityBadge(j.priority_level) + '</td>' +
                         '<td class="score-breakdown">' + scoreBreakdown(j) + '</td>' +
-                        '<td class="num"><strong>' + j.priority_score + '</strong></td>' +
-                        '<td class="num">' + j.priority_modifier + '</td></tr>';
+                        '<td class="num">' + U.keyword('score', j.priority_score) + '</td>' +
+                        '<td class="num">' + U.keyword('modifier', j.priority_modifier) + '</td></tr>';
                 }).join('') + '</tbody></table></div>';
         }
 
@@ -613,14 +613,14 @@
                 var original = new Map(data.candidates.map(function (job) { return [job.job_id, job.priority_modifier]; }));
                 var result = await U.openDialog({
                     title: 'Set Top 5', wide: true, confirmLabel: 'Save',
-                    text: 'Type a job number or title to swap a job. Row 1 is #1; the order you set is the Top 5 order. The new job takes the row’s modifier. Swapped-out jobs go to 0.',
+                    text: 'Type a job number or title to swap a job. Row 1 is #1; the order you set is the Top 5 order. The new job takes the row’s Top 5 Modifier. Swapped-out jobs go to 0.',
                     body: rows.map(function (row, i) {
                         return '<div class="top5-row"><span class="rank">' + (i + 1) + '</span>' +
                             '<div class="field top5-job"><label class="field-label" for="top5Job' + i + '">Job</label>' +
                             '<input id="top5Job' + i + '" class="input" role="combobox" aria-autocomplete="list" aria-expanded="false"' +
                             ' aria-controls="top5Options' + i + '" autocomplete="off" placeholder="Not set" value="' + esc(jobLabel(row.job)) + '">' +
                             '<div id="top5Options' + i + '" class="top5-options hidden" role="listbox" aria-label="Jobs for row ' + (i + 1) + '"></div></div>' +
-                            '<div class="field"><label class="field-label" for="top5Modifier' + i + '">Modifier</label>' +
+                            '<div class="field"><label class="field-label nowrap" for="top5Modifier' + i + '">Top 5 Modifier</label>' +
                             '<input id="top5Modifier' + i + '" class="input modifier-input" type="number" min="0" max="100" step="1" required' +
                             ' value="' + (row.job ? row.job.priority_modifier : 0) + '"></div>' +
                             '<button type="button" class="btn btn-sm" id="top5Clear' + i + '" aria-label="Clear row ' + (i + 1) + '">Clear</button></div>';
@@ -630,7 +630,7 @@
                     },
                     onConfirm: async function (dialog) {
                         var modifiers = rows.map(function (row, i) { return dialog.querySelector('#top5Modifier' + i); });
-                        if (!modifiers.every(function (input) { return input.reportValidity(); })) throw new Error('Use whole-number modifiers from 0 to 100');
+                        if (!modifiers.every(function (input) { return input.reportValidity(); })) throw new Error('Use whole-number Top 5 Modifiers from 0 to 100');
                         var picks = rows.map(function (row, i) {
                             return row.job ? { job_id: row.job.job_id, priority_modifier: Number(modifiers[i].value) } : null;
                         }).filter(function (pick) { return pick !== null; });
@@ -649,7 +649,7 @@
                             var body = { rows: picks };
                             if (modifierChanged) {
                                 var reason = await U.promptDialog('Save Top 5 changes?', {
-                                    label: 'Reason (recorded for every modifier change)', placeholder: 'e.g. Customer schedule',
+                                    label: 'Reason (recorded for every Top 5 Modifier change)', placeholder: 'e.g. Customer schedule',
                                     confirmLabel: 'Save Top 5', requiredMessage: 'A reason is required'
                                 });
                                 // Rejecting with an empty message keeps this dialog and its edits open.
@@ -708,7 +708,7 @@
                 highlight = Math.max(0, Math.min(highlight, matches.length - 1));
                 list.innerHTML = matches.map(function (job, i) {
                     return '<div class="top5-option" id="top5Option' + index + '-' + i + '" role="option" aria-selected="' + (i === highlight) + '">' +
-                        esc(jobLabel(job)) + '<div class="muted">Modifier ' + job.priority_modifier + ' · Score ' + job.priority_score +
+                        esc(jobLabel(job)) + '<div class="muted">Top 5 Modifier ' + job.priority_modifier + ' · Score ' + job.priority_score +
                         (job.is_emergency ? ' · stopped line' : '') + '</div></div>';
                 }).join('') || '<div class="top5-option muted" role="status">No matching jobs</div>';
                 list.classList.remove('hidden');
@@ -761,7 +761,7 @@
                     { key: 'changed_at', label: 'When', render: function (c) { return '<span class="nowrap" title="' + esc(U.formatDateTime(c.changed_at)) + '">' + U.timeAgo(c.changed_at) + '</span>'; } },
                     { key: 's_number', label: 'Job', render: function (c) { return U.toolId(c.s_number); } },
                     { key: 'changed_by_username', label: 'By', render: function (c) { return esc(c.changed_by_username); } },
-                    { key: 'new_priority', label: 'Change', sortable: false, render: function (c) { if (c.kind === 'modifier') return '<span class="nowrap"><span class="badge">Modifier</span> ' + esc(c.old_priority) + ' → ' + esc(c.new_priority) + '</span>'; return '<span class="nowrap">' + U.priorityBadge(c.old_priority) + '<span class="arrow">→</span>' + U.priorityBadge(c.new_priority) + '</span>'; } },
+                    { key: 'new_priority', label: 'Change', sortable: false, render: function (c) { if (c.kind === 'modifier') return '<span class="nowrap"><span class="badge">Top 5 Modifier</span> ' + esc(c.old_priority) + ' → ' + esc(c.new_priority) + '</span>'; return '<span class="nowrap"><span class="badge">Priority Level</span> ' + U.priorityBadge(c.old_priority) + '<span class="arrow">→</span>' + U.priorityBadge(c.new_priority) + '</span>'; } },
                     { key: 'reason', label: 'Reason', render: function (c) { return esc(c.reason); } },
                     { key: 'source', label: 'Source', render: function (c) { return c.source === 'top5' ? 'Top 5' : 'All jobs'; } }
                 ], { rows: data.items, sortKey: 'changed_at', empty: U.emptyState('clock', 'No priority changes yet') });
@@ -785,10 +785,10 @@
                     return;
                 }
                 el.innerHTML = html + '<div class="grid grid-2"><div><h3 class="section-title" style="margin-top:0">Most escalated jobs</h3><div id="escJobs"></div></div>' +
-                    '<div><h3 class="section-title" style="margin-top:0">Transitions</h3><div id="escTransitions"></div></div></div>';
+                    '<div><h3 class="section-title" style="margin-top:0">Priority Level transitions</h3><div id="escTransitions"></div></div></div>';
                 U.sortableTable(document.getElementById('escJobs'), [
                     { key: 's_number', label: 'Job', render: function (j) { return U.toolId(j.s_number); } },
-                    { key: 'priority_level', label: 'Now', render: function (j) { return U.priorityBadge(j.priority_level); } },
+                    { key: 'priority_level', label: 'Priority Level now', render: function (j) { return U.priorityBadge(j.priority_level); } },
                     { key: 'change_count', label: 'Changes', className: 'num', render: function (j) { return j.change_count; } },
                     { key: 'escalation_count', label: 'Escalations', className: 'num', render: function (j) { return j.escalation_count; } }
                 ], { rows: d.most_changed_jobs, sortKey: 'escalation_count' });

@@ -77,7 +77,7 @@ async def update_job(job_id: int, job: JobUpdate, db: aiosqlite.Connection = Dep
     if not fields and job.priority_level is None:
         raise HTTPException(status_code=400, detail="No fields to update")
     if priority_changed and not (job.reason and job.reason.strip()):
-        raise HTTPException(status_code=400, detail="Reason is required when changing priority")
+        raise HTTPException(status_code=400, detail="Reason is required when changing the Priority Level")
 
     if fields:
         await update_row(db, "jobs", job_id, fields)
@@ -104,7 +104,7 @@ async def set_priority_modifier(job_id: int, body: PriorityModifierUpdate,
         return {"success": True, "changed": False}
     reason = (body.reason or '').strip()
     if not reason:
-        raise HTTPException(status_code=400, detail="Reason is required when changing the priority modifier")
+        raise HTTPException(status_code=400, detail="Reason is required when changing the Top 5 Modifier")
     await record_priority_change(db, job_id, admin_user, str(old), str(new), reason,
                                  body.source, kind='modifier')
     await db.commit()

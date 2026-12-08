@@ -112,7 +112,7 @@ def test_modifier_change_requires_reason(client, auth_headers, ranked_shop, reas
         body['reason'] = reason
     response = client.put(f'/api/jobs/{ranked_shop[-1]}/priority-modifier', headers=auth_headers, json=body)
     assert response.status_code == 400
-    assert response.json() == {'detail': 'Reason is required when changing the priority modifier'}
+    assert response.json() == {'detail': 'Reason is required when changing the Top 5 Modifier'}
     assert client.get(f'/api/jobs/{ranked_shop[-1]}').json()['job']['priority_modifier'] == 0
     assert client.get('/api/priority-changes', headers=auth_headers).json()['total'] == 0
 

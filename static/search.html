@@ -71,7 +71,7 @@
             if (data.jobs.length) {
                 html += '<div class="card"><div class="card-header"><div class="card-title">' + U.icon('briefcase') +
                     'Jobs <span class="badge">' + data.jobs.length + '</span></div></div>' +
-                    '<div class="table-wrap"><table class="table"><thead><tr><th>Job</th><th>Priority</th><th>Created</th><th></th></tr></thead><tbody>' +
+                    '<div class="table-wrap"><table class="table"><thead><tr><th>Job</th><th>Priority Level</th><th>Created</th><th></th></tr></thead><tbody>' +
                     data.jobs.map(function (j) {
                         return '<tr class="is-clickable" data-href="/static/job-detail.html?id=' + j.id + '"><td>' + U.toolId(j.s_number) +
                             (j.title ? '<div class="muted" style="font-size:0.88rem">' + U.esc(j.title) + '</div>' : '') + '</td>' +
