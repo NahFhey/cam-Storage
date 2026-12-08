@@ -1,5 +1,6 @@
 ---
-status: active
+status: done
+landed: 70cc84e
 ---
 # DISPATCH — priority-explainer
 
