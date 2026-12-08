@@ -166,6 +166,7 @@
         moves: function (params) { return request('/moves' + qs(params)); },
 
         // Priority
+        priorityRules: function () { return request('/priority-rules'); },
         hotList: function () { return request('/hot-list'); },
         setPriorityModifier: function (jobId, body) { return request('/jobs/' + jobId + '/priority-modifier', { method: 'PUT', json: body }); },
         top5: function () { return request('/top5'); },

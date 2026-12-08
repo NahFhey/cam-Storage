@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>How the priority score works · CAM Tracking</title>
+    <link rel="stylesheet" href="/static/css/styles.css">
+    <script src="/static/js/ui.js"></script>
+    <script src="/static/js/api.js"></script>
+    <script src="/static/js/layout.js"></script>
+</head>
+<body data-page="priority-help">
+    <main class="page priority-help">
+        <a class="back-link" href="/static/hot-list.html">Back to Hot List</a>
+        <div class="page-header">
+            <div>
+                <h1>How the priority score works</h1>
+                <p>Look up why a job ranks where it does. These numbers come from the code that calculates the score.</p>
+            </div>
+        </div>
+
+        <section class="card">
+            <h2 class="card-title" id="purpose">What the score is for</h2>
+            <p>The score orders the Hot List. A higher score means sharpen that job first. It combines the admin’s priorities with the tooling available for the job.</p>
+        </section>
+        <section class="card">
+            <h2 class="card-title" id="formula">The formula</h2>
+            <p><strong>Score = level + modifier + automatic boosts.</strong> Start with the level points, add the admin’s modifier, then add every automatic boost that applies.</p>
+        </section>
+        <section class="card">
+            <h2 class="card-title" id="level">Level</h2>
+            <p>An admin sets the level in All Jobs. A reason is required when changing it, and the change is recorded in the priority change history.</p>
+            <div id="levelNumbers" data-rules aria-live="polite"><p class="muted">Loading current levels…</p></div>
+        </section>
+        <section class="card">
+            <h2 class="card-title" id="modifier">Modifier</h2>
+            <p>The modifier is an extra priority adjustment. Only admins can change it. A reason is required, and the change is recorded in the priority change history.</p>
+            <div id="modifierNumbers" data-rules aria-live="polite"><p class="muted">Loading the current modifier range…</p></div>
+        </section>
+        <section class="card">
+            <h2 class="card-title" id="boosts">Automatic boosts</h2>
+            <p>These boosts follow the tooling’s current state. A complete set is ready only when every cam in it is in the cabinet. Applicable boosts add together, except for the either/or rules shown below.</p>
+            <div id="boostNumbers" data-rules aria-live="polite"><p class="muted">Loading current boosts…</p></div>
+        </section>
+        <section class="card">
+            <h2 class="card-title" id="emergencies">Emergencies</h2>
+            <p>A stopped line needs attention before ordinary work. The emergency boosts put it above any level and modifier combination on the Hot List. If both emergency conditions apply, both boosts count.</p>
+            <div id="emergencyNumbers" data-rules aria-live="polite"><p class="muted">Loading the emergency comparison…</p></div>
+        </section>
+        <section class="card">
+            <h2 class="card-title" id="top5">Top 5 vs Hot List</h2>
+            <p>The Top 5 is the admin’s own list for the day, in the admin’s order: row 1 is #1. Scores, modifiers and emergencies do not change that list or its order.</p>
+            <p>The modifier set in the Top 5 popup feeds the job’s Hot List score. The Hot List is the list that the score orders.</p>
+        </section>
+        <section class="card">
+            <h2 class="card-title" id="examples">Worked examples</h2>
+            <div id="exampleNumbers" data-rules aria-live="polite"><p class="muted">Calculating examples with the current rules…</p></div>
+        </section>
+        <section class="card">
+            <h2 class="card-title" id="where">Where to see it</h2>
+            <p>Look in the Score column on the <a href="/static/hot-list.html">Hot List</a>. On the <a href="/static/admin.html#top5">admin Top 5 tab</a>, each selected job has a score breakdown. The priority change history on that tab shows who changed a level or modifier and why.</p>
+        </section>
+    </main>
+
+    <script src="/static/js/auth.js"></script>
+    <script>
+    (async function () {
+        'use strict';
+        var U = UI, esc = U.esc;
+        try {
+            var rules = await API.priorityRules();
+            var points = rules.levels.map(function (level) { return level.points; });
+            var minLevel = Math.min.apply(null, points), maxLevel = Math.max.apply(null, points);
+            var levelRange = maxLevel - minLevel;
+            var byKey = {};
+            rules.boosts.forEach(function (boost) { byKey[boost.key] = boost; });
+
+            document.getElementById('levelNumbers').innerHTML =
+                '<div class="table-wrap"><table class="table"><thead><tr><th scope="col">Level</th><th scope="col" class="num">Points</th></tr></thead><tbody>' +
+                rules.levels.map(function (level) {
+                    return '<tr><td>' + esc(level.label) + '</td><td class="num">' + esc(level.points) + '</td></tr>';
+                }).join('') + '</tbody></table></div>';
+
+            document.getElementById('modifierNumbers').innerHTML =
+                '<p>The allowed modifier range is <strong>' + esc(rules.modifier.min) + '–' + esc(rules.modifier.max) + '</strong>.</p>' +
+                '<p>A modifier advantage of <strong>' + esc(levelRange + 1) + ' points</strong> is just above the full level range (' +
+                esc(maxLevel) + ' − ' + esc(minLevel) + ' = ' + esc(levelRange) + ' points). With the same automatic boosts, that moves a job past any level difference.</p>';
+
+            document.getElementById('boostNumbers').innerHTML =
+                '<div class="table-wrap"><table class="table"><thead><tr><th scope="col">Boost</th><th scope="col" class="num">Points</th><th scope="col">When it applies</th></tr></thead><tbody>' +
+                rules.boosts.map(function (boost) {
+                    return '<tr><td>' + esc(boost.label) + '</td><td class="num">+' + esc(boost.points) + '</td><td>' + esc(boost.condition) + '</td></tr>';
+                }).join('') + '</tbody></table></div>' +
+                rules.mutually_exclusive.map(function (pair) {
+                    return '<p><strong>Either/or:</strong> ' + pair.map(function (key) { return esc(byKey[key].label); }).join(' or ') +
+                        '. Only one of these set-count boosts can apply to a job at a time.</p>';
+                }).join('');
+
+            var smallBoosts = rules.boosts.filter(function (boost) { return rules.emergency_keys.indexOf(boost.key) < 0; });
+            var smallMaximum = smallBoosts.reduce(function (sum, boost) { return sum + boost.points; }, 0);
+            rules.mutually_exclusive.forEach(function (pair) {
+                var values = smallBoosts.filter(function (boost) { return pair.indexOf(boost.key) >= 0; })
+                    .map(function (boost) { return boost.points; });
+                if (values.length) smallMaximum -= values.reduce(function (sum, value) { return sum + value; }, 0) - Math.max.apply(null, values);
+            });
+            var ordinaryMaximum = maxLevel + rules.modifier.max + smallMaximum;
+            document.getElementById('emergencyNumbers').innerHTML =
+                '<p>Each emergency rule (' + rules.emergency_keys.map(function (key) { return esc(byKey[key].label); }).join('; ') +
+                ') adds <strong>' + esc(rules.emergency_points) + ' points</strong>.</p>' +
+                '<p>The highest score without an emergency is <strong>' + esc(maxLevel) + ' level + ' + esc(rules.modifier.max) +
+                ' modifier + ' + esc(smallMaximum) + ' automatic boosts = ' + esc(ordinaryMaximum) + '</strong>, counting all small boosts that can apply together. That is below the emergency boost of ' +
+                esc(rules.emergency_points) + '.</p>';
+
+            document.getElementById('exampleNumbers').innerHTML = rules.examples.map(function (example) {
+                return '<article><h3>' + esc(example.name) + '</h3><p>' + esc(example.description) + '</p>' +
+                    '<p class="score-breakdown">' + esc(example.text) + '</p></article>';
+            }).join('');
+        } catch (err) {
+            document.querySelectorAll('[data-rules]').forEach(function (el) {
+                el.innerHTML = U.inlineAlert('Current priority rules could not be loaded. ' + err.message, 'error');
+            });
+        }
+    })();
+    </script>
+</body>
+</html>
