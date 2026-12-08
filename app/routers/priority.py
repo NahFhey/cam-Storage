@@ -5,17 +5,64 @@ from typing import Optional
 
 import aiosqlite
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import TypeAdapter
 
+import config
 from app.cache import cache
 from app.deps import get_admin_user
-from app.schemas import Top5Update
+from app.schemas import PriorityModifier, Top5Update
 from app.utils import fetch_all, fetch_one, record_priority_change
-from business_logic import generate_all_jobs_ranked, generate_hot_list
+from business_logic import (PRIORITY_BOOST_RULES, PRIORITY_EMERGENCY_KEYS,
+                            PRIORITY_MUTUALLY_EXCLUSIVE, calculate_priority,
+                            generate_all_jobs_ranked, generate_hot_list)
 from database import get_config_value, get_db, set_config_value
 
 router = APIRouter(prefix="/api")
 
 TOP5_SIZE = 5
+
+
+def _score_breakdown_text(breakdown, score):
+    """The same plain-text formula for admin rows and public worked examples."""
+    parts = [f"{breakdown['level']} level", f"{breakdown['modifier']} modifier"]
+    parts.extend(f"{boost['points']} {boost['label']}" for boost in breakdown['boosts'])
+    return ' + '.join(parts) + f' = {score}'
+
+
+@router.get("/priority-rules")
+async def get_priority_rules():
+    """Public scoring reference, computed without reading or changing job data."""
+    modifier_schema = TypeAdapter(PriorityModifier).json_schema()
+    # Both emergency rules must have the same boost to describe a single value.
+    emergency_points, = {rule['points'] for rule in PRIORITY_BOOST_RULES
+                         if rule['key'] in PRIORITY_EMERGENCY_KEYS}
+    example_inputs = (
+        ('Medium, one set ready', 'A Medium job has one complete set ready and no modifier.',
+         dict(available_sets=1, refill_count=0, priority_level='medium', priority_modifier=0)),
+        ('Low, admin modifier', 'A Low job has modifier 60 and one complete set ready.',
+         dict(available_sets=1, refill_count=0, priority_level='low', priority_modifier=60)),
+        ('Top, waiting on stock', 'A Top job has no sets ready and 3 tools in Refill.',
+         dict(available_sets=0, refill_count=3, priority_level='top', priority_modifier=0)),
+        ('Urgent, blocked position', 'An Urgent job has a blocked cam position: an emergency.',
+         dict(available_sets=0, refill_count=0, priority_level='urgent',
+              priority_modifier=0, has_blocked_position=True)),
+    )
+    examples = []
+    for name, description, inputs in example_inputs:
+        _, score, _, breakdown = calculate_priority(**inputs)
+        examples.append(dict(name=name, description=description, inputs=inputs,
+                             score=score, breakdown=breakdown,
+                             text=_score_breakdown_text(breakdown, score)))
+    return {
+        'levels': [{'key': key, 'label': config.PRIORITY_LABELS[key], 'points': points}
+                   for key, points in sorted(config.PRIORITY_VALUES.items(), key=lambda item: item[1])],
+        'modifier': {'min': modifier_schema['minimum'], 'max': modifier_schema['maximum']},
+        'boosts': PRIORITY_BOOST_RULES,
+        'mutually_exclusive': PRIORITY_MUTUALLY_EXCLUSIVE,
+        'emergency_keys': PRIORITY_EMERGENCY_KEYS,
+        'emergency_points': emergency_points,
+        'examples': examples,
+    }
 
 
 def _is_emergency(job):
@@ -46,7 +93,9 @@ def _top5_payload(ranked, stored):
     candidate_fields = ('job_id', 's_number', 'title', 'priority_level',
                         'priority_modifier', 'priority_score')
     return {
-        'top5': [dict(job, slot=slot) for slot, job in enumerate(selected, 1)],
+        'top5': [dict(job, slot=slot,
+                      score_breakdown_text=_score_breakdown_text(job['score_breakdown'], job['priority_score']))
+                 for slot, job in enumerate(selected, 1)],
         'candidates': [dict({key: job[key] for key in candidate_fields},
                             is_emergency=_is_emergency(job)) for job in ranked],
         'set_by': stored['set_by'],

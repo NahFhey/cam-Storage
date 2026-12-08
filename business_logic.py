@@ -404,6 +404,25 @@ async def _reopen_latest_closed_lifespan(db, cam_item_id: int):
 
 # ========== Priority & Hot List ==========
 
+PRIORITY_BOOST_RULES = (
+    {'key': 'all_in_sharpen', 'label': 'all tools in Sharpen', 'points': 1000,
+     'condition': 'Every tool for the job is in Sharpen.'},
+    {'key': 'no_cabinet_with_active_set', 'label': 'no cabinet stock with active set', 'points': 2,
+     'condition': 'No tools are in the cabinet while a complete set is active on the floor.'},
+    {'key': 'no_sets_ready', 'label': 'no sets ready', 'points': 2,
+     'condition': 'No complete set has every cam in the cabinet, ready to use.'},
+    {'key': 'one_set_ready', 'label': 'one set ready', 'points': 1,
+     'condition': 'Exactly one complete set has every cam in the cabinet, ready to use.'},
+    {'key': 'has_blocked_position', 'label': 'blocked cam position', 'points': 1000,
+     'condition': 'A cam position is blocked: every copy is in Sharpen or Refill.'},
+    {'key': 'refill_count', 'label': '3 or more tools in Refill', 'points': 1,
+     'condition': 'At least 3 tools for the job are in Refill.'},
+)
+PRIORITY_MUTUALLY_EXCLUSIVE = (('no_sets_ready', 'one_set_ready'),)
+PRIORITY_EMERGENCY_KEYS = ('all_in_sharpen', 'has_blocked_position')
+_PRIORITY_BOOSTS_BY_KEY = {rule['key']: rule for rule in PRIORITY_BOOST_RULES}
+
+
 def calculate_priority(available_sets: int, refill_count: int, priority_level: str,
                        all_in_sharpen: bool = False,
                        no_cabinet_with_active_set: bool = False,
@@ -412,15 +431,9 @@ def calculate_priority(available_sets: int, refill_count: int, priority_level: s
     """
     Calculate job priority score based on multiple factors.
 
-    Rules:
-    - Base priority from admin setting: 0 (low) to 4 (top)
-    - Priority score = base + admin modifier (0-100) + automatic boosts:
-      - If all_in_sharpen: +1000 (production emergency)
-      - If no cams in cabinet AND at least one active set: +2
-      - If available_sets (sets with every cam in cabinet) == 1: +1
-      - If available_sets == 0: +2
-      - If has_blocked_position (a cam_no has all instances in refill/sharpen): +1000
-      - If refill_count >= 3: +1
+    Score = configured level points + admin modifier + applicable automatic
+    boosts from PRIORITY_BOOST_RULES, in the order below. A set is ready only
+    when every cam in it is in the cabinet.
 
     Returns: (base_priority, priority_score, label, score_breakdown).
     The score is summed directly from the breakdown's applied boosts.
@@ -428,19 +441,23 @@ def calculate_priority(available_sets: int, refill_count: int, priority_level: s
     base_priority = config.PRIORITY_VALUES.get(priority_level, 0)
     boosts = Counter()
 
+    def add_boost(key):
+        rule = _PRIORITY_BOOSTS_BY_KEY[key]
+        boosts[rule['label']] += rule['points']
+
     if all_in_sharpen:
-        boosts['all tools in Sharpen'] += 1000
+        add_boost('all_in_sharpen')
     if no_cabinet_with_active_set:
-        boosts['no cabinet stock with active set'] += 2
+        add_boost('no_cabinet_with_active_set')
     if available_sets == 0:
-        boosts['no sets ready'] += 2
+        add_boost('no_sets_ready')
     elif available_sets == 1:
-        boosts['one set ready'] += 1
+        add_boost('one_set_ready')
     # A blocked position stops production, so it ranks like all_in_sharpen
     if has_blocked_position:
-        boosts['blocked cam position'] += 1000
+        add_boost('has_blocked_position')
     if refill_count >= 3:
-        boosts['3 or more tools in Refill'] += 1
+        add_boost('refill_count')
 
     breakdown = {
         'level': base_priority,

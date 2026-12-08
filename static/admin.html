@@ -97,6 +97,7 @@
                         <div class="card-title">Top 5 priority jobs</div>
                         <div id="top5SetBy" class="muted"></div>
                         <div class="card-subtitle">The Top 5 is the admin’s list for the day, in the admin’s order. The modifier feeds each job’s Hot List score. Scores and stopped lines do not change the Top 5.</div>
+                        <a id="priorityHelpLink" href="/static/priority-help.html">How the priority score works</a>
                     </div>
                     <div class="row">
                         <button type="button" class="btn" id="setTop5Btn">Set Top 5</button>
@@ -582,10 +583,7 @@
         }
 
         function scoreBreakdown(job) {
-            var b = job.score_breakdown;
-            return esc([b.level + ' level', b.modifier + ' modifier'].concat(b.boosts.map(function (boost) {
-                return boost.points + ' ' + boost.label;
-            })).join(' + ') + ' = ' + job.priority_score);
+            return esc(job.score_breakdown_text);
         }
 
         function renderTop5() {
