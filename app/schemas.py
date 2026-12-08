@@ -65,8 +65,7 @@ class Top5Row(BaseModel):
 
 
 class Top5Update(BaseModel):
-    rows: List[Top5Row] = Field(..., min_length=1, max_length=5)
-    removed: List[int] = Field(default_factory=list)
+    rows: List[Top5Row] = Field(..., max_length=5)
     reason: Optional[str] = Field(None, max_length=500)
 
 
