@@ -173,8 +173,8 @@ def test_old_check_migration_preserves_rows_ids_indexes_and_resets_only_strays(t
         assert db.execute('SELECT priority_modifier FROM jobs ORDER BY id').fetchall() == [(75,), (0,), (0,)]
 
 
-@pytest.mark.parametrize('stored_top5', [None, '{broken', 'null', '[]', '{"job_ids": null}'])
-def test_migration_missing_or_unreadable_top5_resets_every_modifier(tmp_path, stored_top5):
+@pytest.mark.parametrize('stored_top5', ['{broken', 'null', '[]', '{"job_ids": null}'])
+def test_migration_unreadable_top5_resets_every_modifier(tmp_path, stored_top5):
     path = tmp_path / 'empty-top5.db'
     build_old_modifier_database(path, stored_top5)
     migrate_database(str(path))
@@ -187,20 +187,23 @@ def test_migration_missing_or_unreadable_top5_resets_every_modifier(tmp_path, st
         assert db.execute('SELECT * FROM priority_changes ORDER BY id').fetchall() == before
 
 
-def test_modifier_migration_creates_admin_before_writing_history(tmp_path):
+def test_modifier_migration_without_users_resets_without_history(tmp_path):
     path = tmp_path / 'no-users.db'
     with sqlite3.connect(path) as db:
         db.executescript(SCHEMA_SQL)
         db.execute("INSERT INTO jobs (s_number, priority_modifier) VALUES ('100', 25)")
+        db.execute("INSERT INTO config (key, value) VALUES ('top5_list', '{\"job_ids\": []}')")
     migrate_database(str(path))
     with sqlite3.connect(path) as db:
-        assert db.execute('SELECT changed_by_user_id, changed_by_username FROM priority_changes').fetchall() == [(1, 'system')]
+        assert db.execute('SELECT changed_by_user_id, changed_by_username FROM priority_changes').fetchall() == []
+        assert db.execute('SELECT priority_modifier FROM jobs').fetchone() == (0,)
         assert db.execute('PRAGMA foreign_key_check').fetchall() == []
 
 
 def test_migration_source_is_reported_by_history_and_analytics(client, auth_headers, test_db_path):
     with sqlite3.connect(test_db_path) as db:
         db.execute("INSERT INTO jobs (s_number, priority_modifier) VALUES ('100', 25)")
+        db.execute("INSERT INTO config (key, value) VALUES ('top5_list', '{\"job_ids\": []}')")
     migrate_database(test_db_path)
     history = client.get('/api/priority-changes', headers=auth_headers).json()
     assert history['total'] == 1 and history['items'][0]['source'] == 'migration'
@@ -294,10 +297,13 @@ def test_priority_rules_pairing_matches_rule_points_and_every_calculation(client
     rules = client.get('/api/priority-rules').json()
     by_key = {rule['key']: rule for rule in rules['boosts']}
     assert rules['always_with'] == [{'key': 'no_cabinet_with_active_set', 'with': 'no_sets_ready',
-                                    'points': by_key['no_cabinet_with_active_set']['points'] + by_key['no_sets_ready']['points']}]
+                                    'points': by_key['no_cabinet_with_active_set']['points'] + by_key['no_sets_ready']['points']},
+                                   {'key': 'all_in_sharpen', 'with': 'has_blocked_position', 'points': 2000}]
     fired = 0
     for sets, refill, level, sharpen, active, blocked, modifier in product(
             range(4), range(5), config.PRIORITY_VALUES, (False, True), (False, True), (False, True), (0, 50, 100)):
+        if sharpen and not blocked:
+            continue  # All tools in Sharpen necessarily blocks every cam position.
         breakdown = calculate_priority(sets, refill, level, sharpen, active, blocked, priority_modifier=modifier)[3]
         applied = {boost['label']: boost['points'] for boost in breakdown['boosts']}
         for pair in rules['always_with']:

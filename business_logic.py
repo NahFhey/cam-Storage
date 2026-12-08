@@ -420,7 +420,8 @@ PRIORITY_BOOST_RULES = (
      'condition': 'At least 3 tools for the job are in Refill.'},
 )
 PRIORITY_MUTUALLY_EXCLUSIVE = (('no_sets_ready', 'one_set_ready'),)
-PRIORITY_ALWAYS_WITH = (('no_cabinet_with_active_set', 'no_sets_ready'),)
+PRIORITY_ALWAYS_WITH = (('no_cabinet_with_active_set', 'no_sets_ready'),
+                        ('all_in_sharpen', 'has_blocked_position'))
 PRIORITY_EMERGENCY_KEYS = ('all_in_sharpen', 'has_blocked_position')
 _PRIORITY_BOOSTS_BY_KEY = {rule['key']: rule for rule in PRIORITY_BOOST_RULES}
 
@@ -590,14 +591,50 @@ def _compare_s_numbers(left: str, right: str) -> int:
 _s_number_order = cmp_to_key(_compare_s_numbers)
 
 
-async def _rank_jobs(db, hot_only: bool) -> List[Dict]:
-    sql = _JOB_RANKING_SQL + (_HOT_LIST_FILTER if hot_only else "")
-    cursor = await db.execute(sql)
-    ranked = [_rank_job(dict(row)) for row in await cursor.fetchall()]
+def rank_job_rows(rows) -> List[Dict]:
+    """Score and order query rows identically for sync and async callers."""
+    ranked = [_rank_job(dict(row)) for row in rows]
     ranked.sort(key=lambda x: (-x['priority_score'], -x['base_priority'],
                                x['sharpen_count'] == 0, x['sharpen_since'] or '',
                                _s_number_order(x['s_number'])))
     return ranked
+
+
+def generate_all_jobs_ranked_sync(conn) -> List[Dict]:
+    cursor = conn.execute(_JOB_RANKING_SQL)
+    columns = [column[0] for column in cursor.description]
+    return rank_job_rows(dict(zip(columns, row)) for row in cursor.fetchall())
+
+
+def is_emergency(job):
+    return job['all_in_sharpen'] or job['has_blocked_position']
+
+
+TOP5_SIZE = 5
+
+
+def seed_top5(ranked):
+    """First-run Top 5: the highest-ranked non-emergency jobs (router and migration)."""
+    return {'job_ids': [job['job_id'] for job in ranked if not is_emergency(job)][:TOP5_SIZE],
+            'set_by': None, 'set_at': None}
+
+
+def parse_top5(value):
+    try:
+        stored = json.loads(value)
+        if (not isinstance(stored, dict) or not isinstance(stored.get('job_ids'), list)
+                or any(type(job_id) is not int for job_id in stored['job_ids'])):
+            raise ValueError('expected an object with an integer job_ids list')
+        return {'job_ids': stored['job_ids'], 'set_by': stored.get('set_by'), 'set_at': stored.get('set_at')}
+    except (ValueError, TypeError) as exc:
+        logger.warning('Invalid top5_list: %s; treating it as empty', exc)
+        return {'job_ids': [], 'set_by': None, 'set_at': None}
+
+
+async def _rank_jobs(db, hot_only: bool) -> List[Dict]:
+    sql = _JOB_RANKING_SQL + (_HOT_LIST_FILTER if hot_only else "")
+    cursor = await db.execute(sql)
+    return rank_job_rows(await cursor.fetchall())
 
 
 async def generate_hot_list(db) -> List[Dict]:

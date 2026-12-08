@@ -19,7 +19,9 @@ if [ ! -f "$DB_PATH" ]; then
 fi
 
 mkdir -p "$BACKUP_DIR" || exit 1
-TARGET="$BACKUP_DIR/cam_tracking_$(date +%Y%m%d_%H%M%S).db"
+BACKUP_DIR="$(cd "$BACKUP_DIR" && pwd)"
+PREVIOUS="$(find "$BACKUP_DIR" -maxdepth 1 -name 'cam_tracking_*.db' -printf '%T@ %p\n' | sort -rn | head -n 1 | cut -d' ' -f2-)"
+TARGET="$BACKUP_DIR/cam_tracking_$(date +%Y%m%d_%H%M%S_%N).db"
 
 python3 - "$DB_PATH" "$TARGET" <<'EOF' || exit 1
 import sqlite3
@@ -37,7 +39,38 @@ if not ok:
 EOF
 
 if [ -d "$DRAWINGS_DIR" ]; then
-    cp -a "$DRAWINGS_DIR" "${TARGET%.db}.drawings" || exit 1
+    PREVIOUS_DRAWINGS=""
+    if [ -n "$PREVIOUS" ]; then
+        PREVIOUS_DRAWINGS="${PREVIOUS%.db}.drawings"
+    fi
+    if command -v rsync >/dev/null 2>&1; then
+        LINK_ARGS=()
+        if [ -n "$PREVIOUS" ] && [ -d "$PREVIOUS_DRAWINGS" ]; then
+            LINK_ARGS=(--link-dest="$PREVIOUS_DRAWINGS")
+        fi
+        rsync -a --checksum "${LINK_ARGS[@]}" "$DRAWINGS_DIR/" "${TARGET%.db}.drawings/" || exit 1
+    else
+        python3 - "$DRAWINGS_DIR" "${TARGET%.db}.drawings" "$PREVIOUS_DRAWINGS" <<'EOF' || exit 1
+import filecmp
+import os
+from pathlib import Path
+import shutil
+import sys
+
+source, target = map(Path, sys.argv[1:3])
+previous = Path(sys.argv[3]) if sys.argv[3] else None
+
+def copy_or_link(src, dst):
+    old = previous / Path(src).relative_to(source) if previous else None
+    if old and old.is_file() and not old.is_symlink() and filecmp.cmp(src, old, shallow=False) and (
+            os.stat(src).st_mode, os.stat(src).st_mtime_ns) == (old.stat().st_mode, old.stat().st_mtime_ns):
+        os.link(old, dst)
+        return dst
+    return shutil.copy2(src, dst)
+
+shutil.copytree(source, target, copy_function=copy_or_link, symlinks=True)
+EOF
+    fi
 else
     mkdir "${TARGET%.db}.drawings" || exit 1
 fi

@@ -176,6 +176,10 @@ class LoginRequest(BaseModel):
     pin: str = Field(..., min_length=1, max_length=20)
 
 
+class ChangePinRequest(BaseModel):
+    new_pin: str = Field(..., min_length=4, max_length=20, pattern=r'^[0-9]+$')
+
+
 class UserCreate(BaseModel):
     username: str = Field(..., min_length=1, max_length=50)
     display_name: str = Field(..., min_length=1, max_length=100)

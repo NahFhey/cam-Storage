@@ -106,7 +106,7 @@
                         '. Only one of these set-count boosts can apply to a job at a time.</p>';
                 }).join('') + rules.always_with.map(function (pair) {
                     return '<p>' + kw('boost', quoted(byKey[pair.key])) + ' always applies with ' +
-                        kw('boost', quoted(byKey[pair.with])) + ': no Cabinet stock means no ready set, so together they add ' +
+                        kw('boost', quoted(byKey[pair.with])) + (pair.key === 'all_in_sharpen' ? ': when every tool is in Sharpen, every cam position is blocked, so together they add ' : ': no Cabinet stock means no ready set, so together they add ') +
                         kw('boost', '+' + pair.points) + '.</p>';
                 }).join('');
 

@@ -158,10 +158,7 @@ def seed_demo(path, *, now=None):
     """Replace demo contents in one SQLite transaction, preserving the schema."""
     today = (now or datetime.now(timezone.utc)).astimezone(SHOP_TIMEZONE).date()
     directory = drawings_dir(path)
-    if directory.exists():
-        for candidate in directory.iterdir():
-            if STORED_NAME.fullmatch(candidate.name):
-                delete_drawing_file(candidate.name, directory)
+    old_files = {p.name for p in directory.iterdir() if STORED_NAME.fullmatch(p.name)} if directory.exists() else set()
     working_days = []
 
     def stamp(days_ago, hour=8, minute=0, saturday=False):
@@ -178,97 +175,109 @@ def seed_demo(path, *, now=None):
         local = datetime.combine(day, time(hour, minute), tzinfo=SHOP_TIMEZONE)
         return local.astimezone(timezone.utc).strftime('%Y-%m-%d %H:%M:%S')
 
-    with sqlite3.connect(path) as db:
-        db.execute('PRAGMA foreign_keys = ON')
-        db.execute('BEGIN IMMEDIATE')
-        for table in ('cam_drawings', 'sessions', 'priority_changes', 'moves', 'tool_lifespans', 'cam_items', 'jobs', 'users', 'config'):
-            db.execute(f'DELETE FROM {table}')
-        # Stable IDs make tour links and resets repeatable.
-        db.execute('DELETE FROM sqlite_sequence')
-        db.executemany('INSERT INTO config (key, value) VALUES (?, ?)',
-                       [('auto_bump_enabled', 'true'), ('default_material_life', '0.375'), ('default_operator', 'Demo visitor')])
-        db.execute("INSERT INTO users (username, display_name, pin_hash, role) VALUES ('demo', 'Demo visitor', ?, 'admin')",
-                   (hash_pin(secrets.token_hex(20)),))
-        for i, name in enumerate(OPERATORS):
-            db.execute('INSERT INTO users (username, display_name, pin_hash, role) VALUES (?, ?, ?, ?)',
-                       (name.lower(), name, hash_pin(str(6100+i)), 'user'))
-        job_ids = {}
-        for j, (number, title, priority) in enumerate(JOBS):
-            job = db.execute('INSERT INTO jobs (s_number, title, priority_level, created_at) VALUES (?, ?, ?, ?)',
-                             (number, title, priority, stamp(0))).lastrowid
-            job_ids[number] = job
-            db.execute("""INSERT INTO priority_changes
-                (job_id, changed_by_user_id, changed_by_username, old_priority, new_priority,
-                 reason, source, kind, changed_at) VALUES (?, 1, 'demo', ?, ?, ?, 'all_jobs', 'level', ?)""",
-                (job, 'medium' if priority == 'low' else 'low', priority,
-                 'Reviewed the production schedule', stamp(3)))
-            if number in MODIFIERS:
-                modifier, reason = MODIFIERS[number]
-                db.execute('UPDATE jobs SET priority_modifier = ? WHERE id = ?', (modifier, job))
+    try:
+        with sqlite3.connect(path) as db:
+            db.execute('PRAGMA foreign_keys = ON')
+            db.execute('BEGIN IMMEDIATE')
+            for table in ('cam_drawings', 'sessions', 'priority_changes', 'moves', 'tool_lifespans', 'cam_items', 'jobs', 'users', 'config'):
+                db.execute(f'DELETE FROM {table}')
+            # Stable IDs make tour links and resets repeatable.
+            db.execute('DELETE FROM sqlite_sequence')
+            db.executemany('INSERT INTO config (key, value) VALUES (?, ?)',
+                           [('auto_bump_enabled', 'true'), ('default_material_life', '0.375'), ('default_operator', 'Demo visitor')])
+            db.execute("INSERT INTO users (username, display_name, pin_hash, role) VALUES ('demo', 'Demo visitor', ?, 'admin')",
+                       (hash_pin(secrets.token_hex(20)),))
+            for i, name in enumerate(OPERATORS):
+                db.execute('INSERT INTO users (username, display_name, pin_hash, role) VALUES (?, ?, ?, ?)',
+                           (name.lower(), name, hash_pin(str(6100+i)), 'user'))
+            job_ids = {}
+            for j, (number, title, priority) in enumerate(JOBS):
+                job = db.execute('INSERT INTO jobs (s_number, title, priority_level, created_at) VALUES (?, ?, ?, ?)',
+                                 (number, title, priority, stamp(0))).lastrowid
+                job_ids[number] = job
                 db.execute("""INSERT INTO priority_changes
                     (job_id, changed_by_user_id, changed_by_username, old_priority, new_priority,
-                     reason, source, kind, changed_at) VALUES (?, 1, 'demo', '0', ?, ?, 'top5', 'modifier', ?)""",
-                    (job, str(modifier), reason, stamp(1)))
-            for set_no in range(1, 3 + j % 3):
-                for cam_no in range(1, 5 + j % 3):
-                    die = 'upper' if cam_no % 2 else 'lower'
-                    steel = 'enter' if cam_no % 4 in (1, 2) else 'exit'
-                    cid = db.execute('''INSERT INTO cam_items
-                        (job_id, set_no, cam_no, die_position, enter_die_steel, status_station, created_at, profile_params)
-                        VALUES (?, ?, ?, ?, ?, 'cabinet', ?, ?)''',
-                        (job, set_no, cam_no, die, steel, stamp(0), json.dumps({'length': 105+j*4, 'height': 32+cam_no*2, 'bevel_deg': 25+j*3}))).lastrowid
-                    # A separate job supplies full Sharpen sets for the guided tour.
-                    # The other jobs supply Cabinet/Active pairs at the same cam position.
-                    # Other jobs have a complete active set and mostly cabinet stock,
-                    # with one cam awaiting sharpening and one awaiting new steels.
-                    if number == '2416':
-                        # Every copy of cam position 1 needs new steels; none
-                        # of this stopped job's tools can be sharpened yet.
-                        target = 'refill' if cam_no == 1 else 'cabinet'
-                    elif j == 1:
-                        target = 'sharpen'
-                    elif set_no == 1:
-                        target = 'active'
-                    elif set_no == 2 and cam_no == 1:
-                        target = 'sharpen'
-                    elif set_no == 2 and cam_no == 2:
-                        target = 'refill'
-                    else:
-                        target = 'cabinet'
-                    history = _cam_history(cid, target)
-                    if target == 'active':
-                        age = cid % (2 + cid % 5)
-                    else:
-                        age = cid % (2 if target == 'sharpen' else 4)
-                    station, lifespan_number = 'new', 0
-                    for step, (day, to, removal) in enumerate(history):
-                        last_time = stamp(age + history[-1][0] - day,
-                                          6 + (cid * 3 + step * 7) % 10,
-                                          (cid * 7 + step * 13) % 60,
-                                          saturday=station == 'sharpen' and to == 'cabinet' and cid % 11 == 0)
-                        db.execute('''INSERT INTO moves (cam_item_id, from_station, to_station, moved_at, operator, material_removed)
-                                      VALUES (?, ?, ?, ?, ?, ?)''',
-                                   (cid, station, to, last_time, OPERATORS[(cid+day) % len(OPERATORS)], removal))
-                        if station in ('new', 'refill'):
-                            completed = [r[0] for r in db.execute('''SELECT total_material_removed FROM tool_lifespans
-                                WHERE cam_item_id = ? AND ended_at IS NOT NULL ORDER BY lifespan_number DESC LIMIT 3''', (cid,))]
-                            expected_life = round((sum(completed) + .375 * (3 - len(completed))) / 3, 4)
-                            lifespan_number += 1
-                            db.execute('''INSERT INTO tool_lifespans
-                                (cam_item_id, lifespan_number, started_at, max_material_life) VALUES (?, ?, ?, ?)''',
-                                       (cid, lifespan_number, last_time, expected_life))
-                        if removal is not None:
-                            db.execute('''UPDATE tool_lifespans SET total_material_removed = ROUND(total_material_removed + ?, 3),
-                                sharpen_count = sharpen_count + 1 WHERE cam_item_id = ? AND ended_at IS NULL''', (removal, cid))
-                        if to == 'refill':
-                            db.execute('UPDATE tool_lifespans SET ended_at = ? WHERE cam_item_id = ? AND ended_at IS NULL', (last_time, cid))
-                        if station == 'new':
-                            db.execute('UPDATE cam_items SET created_at = ? WHERE id = ?', (last_time, cid))
-                        station = to
-                    db.execute('UPDATE cam_items SET status_station = ?, status_updated_at = ? WHERE id = ?', (station, last_time, cid))
-            db.execute('UPDATE jobs SET created_at = (SELECT MIN(created_at) FROM cam_items WHERE job_id = ?) WHERE id = ?', (job, job))
-        db.execute("INSERT INTO config (key, value) VALUES ('top5_list', ?)",
-                   (json.dumps({'job_ids': [job_ids[number] for number in (*MODIFIERS, '1793', '2301')],
-                                'set_by': 'Demo visitor',
-                                'set_at': (now or datetime.now(timezone.utc)).isoformat()}),))
-        _seed_drawings(db, directory)
+                     reason, source, kind, changed_at) VALUES (?, 1, 'demo', ?, ?, ?, 'all_jobs', 'level', ?)""",
+                    (job, 'medium' if priority == 'low' else 'low', priority,
+                     'Reviewed the production schedule', stamp(3)))
+                if number in MODIFIERS:
+                    modifier, reason = MODIFIERS[number]
+                    db.execute('UPDATE jobs SET priority_modifier = ? WHERE id = ?', (modifier, job))
+                    db.execute("""INSERT INTO priority_changes
+                        (job_id, changed_by_user_id, changed_by_username, old_priority, new_priority,
+                         reason, source, kind, changed_at) VALUES (?, 1, 'demo', '0', ?, ?, 'top5', 'modifier', ?)""",
+                        (job, str(modifier), reason, stamp(1)))
+                for set_no in range(1, 3 + j % 3):
+                    for cam_no in range(1, 5 + j % 3):
+                        die = 'upper' if cam_no % 2 else 'lower'
+                        steel = 'enter' if cam_no % 4 in (1, 2) else 'exit'
+                        cid = db.execute('''INSERT INTO cam_items
+                            (job_id, set_no, cam_no, die_position, enter_die_steel, status_station, created_at, profile_params)
+                            VALUES (?, ?, ?, ?, ?, 'cabinet', ?, ?)''',
+                            (job, set_no, cam_no, die, steel, stamp(0), json.dumps({'length': 105+j*4, 'height': 32+cam_no*2, 'bevel_deg': 25+j*3}))).lastrowid
+                        # A separate job supplies full Sharpen sets for the guided tour.
+                        # The other jobs supply Cabinet/Active pairs at the same cam position.
+                        # Other jobs have a complete active set and mostly cabinet stock,
+                        # with one cam awaiting sharpening and one awaiting new steels.
+                        if number == '2416':
+                            # Every copy of cam position 1 needs new steels; none
+                            # of this stopped job's tools can be sharpened yet.
+                            target = 'refill' if cam_no == 1 else 'cabinet'
+                        elif j == 1:
+                            target = 'sharpen'
+                        elif set_no == 1:
+                            target = 'active'
+                        elif set_no == 2 and cam_no == 1:
+                            target = 'sharpen'
+                        elif set_no == 2 and cam_no == 2:
+                            target = 'refill'
+                        else:
+                            target = 'cabinet'
+                        history = _cam_history(cid, target)
+                        if target == 'active':
+                            age = cid % (2 + cid % 5)
+                        else:
+                            age = cid % (2 if target == 'sharpen' else 4)
+                        station, lifespan_number = 'new', 0
+                        for step, (day, to, removal) in enumerate(history):
+                            last_time = stamp(age + history[-1][0] - day,
+                                              6 + (cid * 3 + step * 7) % 10,
+                                              (cid * 7 + step * 13) % 60,
+                                              saturday=station == 'sharpen' and to == 'cabinet' and cid % 11 == 0)
+                            db.execute('''INSERT INTO moves (cam_item_id, from_station, to_station, moved_at, operator, material_removed)
+                                          VALUES (?, ?, ?, ?, ?, ?)''',
+                                       (cid, station, to, last_time, OPERATORS[(cid+day) % len(OPERATORS)], removal))
+                            if station in ('new', 'refill'):
+                                completed = [r[0] for r in db.execute('''SELECT total_material_removed FROM tool_lifespans
+                                    WHERE cam_item_id = ? AND ended_at IS NOT NULL ORDER BY lifespan_number DESC LIMIT 3''', (cid,))]
+                                expected_life = round((sum(completed) + .375 * (3 - len(completed))) / 3, 4)
+                                lifespan_number += 1
+                                db.execute('''INSERT INTO tool_lifespans
+                                    (cam_item_id, lifespan_number, started_at, max_material_life) VALUES (?, ?, ?, ?)''',
+                                           (cid, lifespan_number, last_time, expected_life))
+                            if removal is not None:
+                                db.execute('''UPDATE tool_lifespans SET total_material_removed = ROUND(total_material_removed + ?, 3),
+                                    sharpen_count = sharpen_count + 1 WHERE cam_item_id = ? AND ended_at IS NULL''', (removal, cid))
+                            if to == 'refill':
+                                db.execute('UPDATE tool_lifespans SET ended_at = ? WHERE cam_item_id = ? AND ended_at IS NULL', (last_time, cid))
+                            if station == 'new':
+                                db.execute('UPDATE cam_items SET created_at = ? WHERE id = ?', (last_time, cid))
+                            station = to
+                        db.execute('UPDATE cam_items SET status_station = ?, status_updated_at = ? WHERE id = ?', (station, last_time, cid))
+                db.execute('UPDATE jobs SET created_at = (SELECT MIN(created_at) FROM cam_items WHERE job_id = ?) WHERE id = ?', (job, job))
+            db.execute("INSERT INTO config (key, value) VALUES ('top5_list', ?)",
+                       (json.dumps({'job_ids': [job_ids[number] for number in (*MODIFIERS, '1793', '2301')],
+                                    'set_by': 'Demo visitor',
+                                    'set_at': (now or datetime.now(timezone.utc)).isoformat()}),))
+            _seed_drawings(db, directory)
+            retained = {row[0] for row in db.execute('SELECT stored_name FROM cam_drawings')}
+    except Exception:
+        # Rollback preserves old rows; remove only files created by this attempt.
+        if directory.exists():
+            for candidate in directory.iterdir():
+                if STORED_NAME.fullmatch(candidate.name) and candidate.name not in old_files:
+                    delete_drawing_file(candidate.name, directory)
+        raise
+    # The context manager has committed before any old drawing is removed.
+    for name in old_files - retained:
+        delete_drawing_file(name, directory)

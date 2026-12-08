@@ -71,10 +71,10 @@ venv/bin/python main.py
 
 The database (`cam_tracking.db`) is created automatically on first start. Open <http://localhost:8000> in Chromium on the Pi, or `http://<pi-address>:8000` from another computer.
 
-**Change the default admin PIN now.** A new database has one user, *Administrator*, with PIN **1234**:
+**Save the first-run admin PIN.** A new database has one user, *Administrator*. Its random six-digit PIN is printed once in the console and `cam_tracking.log` in the app directory. If the service creates the database, read it with `journalctl -u cam-tracking` (the service also writes `cam_tracking.log`).
 
-1. Sign in with `1234`.
-2. Go to **Admin → Users → Reset PIN** and choose a new PIN.
+1. Sign in with the first-run PIN you wrote down.
+2. The app requires you to choose and confirm a new PIN before continuing.
 3. Add a user for each operator (**Admin → Users → Add user**). Moves are recorded under the signed-in user's name.
 
 Optional, for trying things out on a test kiosk only, you can load sample jobs and tools: `venv/bin/python seed_data.py`.
@@ -240,7 +240,7 @@ df -h ~                     # disk space (also shown by /health)
 
 ## 10. Security
 
-- Change the default admin PIN `1234` (step 3).
+- Save the first-run PIN from the server log and change it at first sign-in (step 3).
 - Use a strong Raspberry Pi OS password, set in Imager or with `passwd`.
 - Restrict the app to the kiosk with `HOST=127.0.0.1` if nobody else needs it (step 4).
 - Turn off SSH when you no longer need remote access: `sudo systemctl disable --now ssh`.
@@ -250,7 +250,7 @@ df -h ~                     # disk space (also shown by /health)
 
 - [ ] Raspberry Pi OS installed and updated
 - [ ] App installed in `~/cam-tracking` with its `venv`
-- [ ] Default admin PIN changed; operator users created
+- [ ] First-run admin PIN changed; operator users created
 - [ ] Real jobs and tools entered (no seed data)
 - [ ] `cam-tracking` service enabled and healthy
 - [ ] Desktop autologin on, screen blanking off

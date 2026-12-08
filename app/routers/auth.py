@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from app.deps import (bearer_token, cleanup_sessions, create_session, delete_session,
                       get_admin_user, get_current_user, invalidate_user_sessions)
 from app.limiter import limiter
-from app.schemas import LoginRequest, UserCreate, UserUpdate
+from app.schemas import ChangePinRequest, LoginRequest, UserCreate, UserUpdate
 from app.utils import USER_COLUMNS, fetch_all, fetch_one, require_one, update_row
 from database import get_db, hash_pin, verify_pin
 
@@ -32,14 +32,15 @@ async def login(request: Request, login_req: LoginRequest, db: aiosqlite.Connect
     """Log in by PIN only. The system matches the PIN to a user."""
     await cleanup_sessions(db)
 
-    users = await fetch_all(db, "SELECT id, username, display_name, pin_hash, role FROM users WHERE active = 1")
+    users = await fetch_all(db, "SELECT id, username, display_name, pin_hash, role, must_change_pin FROM users WHERE active = 1")
     for user in users:
         if verify_pin(login_req.pin, user["pin_hash"]):
             token = await create_session(db, user)
             logger.info(f"User '{user['username']}' logged in successfully")
             return {
                 "token": token,
-                "user": {k: user[k] for k in ("id", "username", "display_name", "role")}
+                "user": {k: user[k] for k in ("id", "username", "display_name", "role")} |
+                        {'must_change_pin': bool(user['must_change_pin'])}
             }
 
     logger.warning("Failed login attempt with invalid PIN")
@@ -50,12 +51,13 @@ async def login(request: Request, login_req: LoginRequest, db: aiosqlite.Connect
 async def demo_login(db: aiosqlite.Connection = Depends(get_db)):
     if not config.DEMO_MODE:
         raise HTTPException(status_code=404, detail="Not found")
-    user = await fetch_one(db, "SELECT id, username, display_name, role FROM users WHERE username = 'demo'")
+    user = await fetch_one(db, "SELECT id, username, display_name, role, must_change_pin FROM users WHERE username = 'demo'")
     if not user:
         await db.execute("INSERT INTO users (username, display_name, pin_hash, role) VALUES ('demo', 'Demo visitor', ?, 'admin')",
                          (hash_pin(secrets.token_hex(20)),))
         await db.commit()
-        user = await fetch_one(db, "SELECT id, username, display_name, role FROM users WHERE username = 'demo'")
+        user = await fetch_one(db, "SELECT id, username, display_name, role, must_change_pin FROM users WHERE username = 'demo'")
+    user['must_change_pin'] = bool(user['must_change_pin'])
     return {"token": await create_session(db, user), "user": user}
 
 
@@ -73,7 +75,27 @@ async def logout(request: Request, db: aiosqlite.Connection = Depends(get_db)):
 
 @router.get("/auth/me")
 async def get_me(user: dict = Depends(get_current_user)):
-    return {k: user[k] for k in ("user_id", "username", "display_name", "role")}
+    return {k: user[k] for k in ("user_id", "username", "display_name", "role", "must_change_pin")}
+
+
+@router.post('/auth/change-pin')
+async def change_pin(body: ChangePinRequest, user: dict = Depends(get_current_user),
+                     db: aiosqlite.Connection = Depends(get_db)):
+    try:
+        await db.execute('BEGIN IMMEDIATE')
+        current = await require_one(db, 'SELECT pin_hash FROM users WHERE id = ?', (user['user_id'],), 'User not found')
+        if verify_pin(body.new_pin, current['pin_hash']):
+            raise HTTPException(400, 'Choose a different PIN')
+        if await _pin_in_use(db, body.new_pin, exclude_user_id=user['user_id']):
+            raise HTTPException(409, 'This PIN is already taken by another user')
+        await db.execute('UPDATE users SET pin_hash = ?, must_change_pin = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+                         (hash_pin(body.new_pin), user['user_id']))
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        raise
+    return {k: user[k] for k in ('username', 'display_name', 'role')} | {
+        'id': user['user_id'], 'must_change_pin': False}
 
 
 # ========== Users (admin) ==========

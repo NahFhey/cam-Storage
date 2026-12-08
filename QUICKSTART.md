@@ -25,6 +25,8 @@ python main.py
 
 Server will start at: **http://localhost:8000**
 
+Database initialization prints a random six-digit first-run admin PIN once in the console. Write it down when running `python database.py`; the app requires you to choose a new PIN at first sign-in. If the server creates the database, the PIN appears in its console and `cam_tracking.log`.
+
 ## Test the Application
 
 ### 1. Entry Screen (Main Page)

@@ -134,6 +134,11 @@
             Session.clear();
         },
         me: function () { return request('/auth/me'); },
+        changePin: async function (pin) {
+            var user = await request('/auth/change-pin', { method: 'POST', json: { new_pin: pin } });
+            Session.save(null, user);
+            return user;
+        },
 
         // Users
         users: function () { return request('/users'); },

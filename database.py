@@ -205,6 +205,7 @@ CREATE TABLE IF NOT EXISTS users (
     pin_hash TEXT NOT NULL,
     role TEXT NOT NULL DEFAULT 'user' CHECK(role IN ('user', 'admin')),
     active BOOLEAN NOT NULL DEFAULT 1,
+    must_change_pin INTEGER NOT NULL DEFAULT 0,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -354,18 +355,19 @@ def ensure_default_admin(conn):
     cursor.execute("SELECT COUNT(*) FROM users")
     count = cursor.fetchone()[0]
     if count == 0:
-        default_pin = "1234"
+        default_pin = f"{secrets.randbelow(1000000):06d}"
         pin_hash = hash_pin(default_pin)
         cursor.execute(
-            "INSERT INTO users (username, display_name, pin_hash, role) VALUES (?, ?, ?, ?)",
+            "INSERT INTO users (username, display_name, pin_hash, role, must_change_pin) VALUES (?, ?, ?, ?, 1)",
             ("admin", "Administrator", pin_hash, "admin")
         )
         conn.commit()
-        logger.info("Created default admin user (username: admin, PIN: 1234) - CHANGE THIS!")
+        logger.warning("First-run admin PIN: %s — write this down now; you must change it at first sign-in. It will not be shown again.", default_pin)
 
 
 # Columns added after the first release: (table, column, DDL type)
 _ADDED_COLUMNS = [
+    ("users", "must_change_pin", "INTEGER NOT NULL DEFAULT 0"),
     ("jobs", "priority_modifier", "INTEGER NOT NULL DEFAULT 0"),
     ("priority_changes", "kind", "TEXT NOT NULL DEFAULT 'level' CHECK(kind IN ('level', 'modifier'))"),
     ("cam_items", "profile_params", "TEXT"),
@@ -411,23 +413,26 @@ def _migrate_priority_changes_source(conn):
 
 
 def _reset_non_top5_modifiers(conn):
+    from business_logic import generate_all_jobs_ranked_sync, seed_top5, parse_top5
+
     row = conn.execute("SELECT value FROM config WHERE key = 'top5_list'").fetchone()
-    try:
-        stored = json.loads(row[0]) if row else {}
-        ids = stored.get('job_ids', [])
-        top5_ids = {job_id for job_id in ids if type(job_id) is int} if isinstance(ids, list) else set()
-    except (ValueError, TypeError, AttributeError):
-        top5_ids = set()
+    if row is None:
+        stored = seed_top5(generate_all_jobs_ranked_sync(conn))
+        conn.execute("INSERT INTO config (key, value) VALUES ('top5_list', ?)", (json.dumps(stored),))
+    else:
+        stored = parse_top5(row[0])
+    top5_ids = set(stored['job_ids'])
     resets = [(job_id, old) for job_id, old in conn.execute(
         'SELECT id, priority_modifier FROM jobs WHERE priority_modifier != 0 ORDER BY id')
         if job_id not in top5_ids]
     if resets:
-        admin_id, = conn.execute("SELECT id FROM users WHERE role = 'admin' ORDER BY id LIMIT 1").fetchone()
+        actor = conn.execute("SELECT id FROM users ORDER BY (role = 'admin') DESC, id LIMIT 1").fetchone()
         for job_id, old in resets:
-            conn.execute("""INSERT INTO priority_changes
-                (job_id, changed_by_user_id, changed_by_username, old_priority, new_priority, reason, source, kind)
-                VALUES (?, ?, 'system', ?, '0', 'Not in the Top 5', 'migration', 'modifier')""",
-                (job_id, admin_id, str(old)))
+            if actor:
+                conn.execute("""INSERT INTO priority_changes
+                    (job_id, changed_by_user_id, changed_by_username, old_priority, new_priority, reason, source, kind)
+                    VALUES (?, ?, 'system', ?, '0', 'Not in the Top 5', 'migration', 'modifier')""",
+                    (job_id, actor[0], str(old)))
             conn.execute('UPDATE jobs SET priority_modifier = 0 WHERE id = ?', (job_id,))
     logger.info("  Reset Top 5 Modifier for %d job(s) not in the Top 5", len(resets))
 
@@ -464,6 +469,10 @@ def migrate_database(db_path: str = None):
         if _table_exists(cursor, table) and column not in _columns(cursor, table):
             logger.info(f"  Adding {table}.{column}...")
             cursor.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+            if table == 'users' and column == 'must_change_pin':
+                for user_id, pin_hash in conn.execute('SELECT id, pin_hash FROM users WHERE active = 1').fetchall():
+                    if verify_pin('1234', pin_hash):
+                        conn.execute('UPDATE users SET must_change_pin = 1 WHERE id = ?', (user_id,))
 
     lifespans_existed = _table_exists(cursor, "tool_lifespans")
 
@@ -477,7 +486,6 @@ def migrate_database(db_path: str = None):
 
     conn.commit()
     try:
-        ensure_default_admin(conn)
         # The rebuild and audited resets succeed or roll back together.
         with conn:
             conn.execute('BEGIN IMMEDIATE')
