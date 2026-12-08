@@ -71,16 +71,16 @@ def test_rank_job_treats_null_modifier_as_zero():
     assert_breakdown(item)
 
 
-def test_top5_highest_scores_ties_and_remaining_hot_list(client, auth_headers, ranked_shop):
+def test_top5_highest_scores_ties_and_candidates(client, auth_headers, ranked_shop):
     response = client.get('/api/top5', headers=auth_headers)
     assert response.status_code == 200
     data = response.json()
     ids = ranked_shop
     assert [j['job_id'] for j in data['top5']] == [ids[1], ids[0], ids[2], ids[3], ids[4]]
     assert [j['priority_score'] for j in data['top5']] == [90, 90, 65, 54, 42]
-    assert [j['job_id'] for j in data['remaining_hot_list']] == [ids[5], ids[6]]
-    assert not set(j['job_id'] for j in data['top5']) & set(j['job_id'] for j in data['remaining_hot_list'])
-    for item in data['top5'] + data['remaining_hot_list']:
+    assert set(data) == {'top5', 'candidates'}
+    assert [j['job_id'] for j in data['candidates']] == [ids[1], ids[0], ids[2], ids[3], ids[4], ids[5], ids[6], ids[7]]
+    for item in data['top5']:
         assert isinstance(item['priority_modifier'], int)
         assert_breakdown(item)
 
@@ -231,10 +231,13 @@ async def test_demo_modifiers_change_top5_and_match_history(test_db, test_db_pat
 
     seed_demo(test_db_path)
     ranked = await generate_all_jobs_ranked(test_db)
-    top5 = [job['job_id'] for job in ranked[:5]]
+    eligible = [job for job in ranked if not (job['all_in_sharpen'] or job['has_blocked_position'])]
+    top5 = [job['job_id'] for job in eligible[:5]]
+    assert len(top5) == 5
+    assert any(job['s_number'] == '1842' and (job['all_in_sharpen'] or job['has_blocked_position']) for job in ranked)
     modified = [job for job in ranked if job['priority_modifier']]
     assert len(modified) == 3
-    assert any(job['priority_modifier'] for job in ranked[:5])
+    assert any(job['priority_modifier'] for job in eligible[:5])
     for job in modified:
         row = await (await test_db.execute("""SELECT old_priority, new_priority, reason FROM priority_changes
             WHERE job_id = ? AND kind = 'modifier'""", (job['job_id'],))).fetchone()
@@ -243,7 +246,9 @@ async def test_demo_modifiers_change_top5_and_match_history(test_db, test_db_pat
     kinds = await (await test_db.execute('SELECT DISTINCT kind FROM priority_changes')).fetchall()
     assert {row['kind'] for row in kinds} == {'level', 'modifier'}
     await test_db.execute('UPDATE jobs SET priority_modifier = 0')
-    assert [job['job_id'] for job in (await generate_all_jobs_ranked(test_db))[:5]] != top5
+    eligible = [job for job in await generate_all_jobs_ranked(test_db)
+                if not (job['all_in_sharpen'] or job['has_blocked_position'])]
+    assert [job['job_id'] for job in eligible[:5]] != top5
 
 
 @pytest.mark.parametrize('path', ['/api/top5/reorder', '/api/top5/set-priority'])
