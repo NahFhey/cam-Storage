@@ -26,6 +26,23 @@
             </div>
         </div>
 
+        <section class="needs-section" aria-labelledby="needsTitle">
+            <h2 class="card-title" id="needsTitle">Needs action</h2>
+            <div class="grid grid-3" id="needsCards" aria-live="polite">
+                <a class="stat needs-action" id="needsStopped" href="/static/hot-list.html?filter=stopped">Stopped lines · Loading…</a>
+                <button type="button" class="stat needs-action" id="needsEol" aria-controls="needsPanel" aria-expanded="false" data-needs="needs-eol">Tools near end of life · Loading…</button>
+                <button type="button" class="stat needs-action" id="needsSharpen" aria-controls="needsPanel" aria-expanded="false" data-needs="needs-sharpen">Long waits in Sharpen · Loading…</button>
+            </div>
+            <div id="needsError" role="status"></div>
+            <div class="card" id="needsPanel" role="region" aria-labelledby="needsPanelTitle" hidden>
+                <div class="card-header">
+                    <h2 class="card-title" id="needsPanelTitle"></h2>
+                    <button type="button" class="btn" id="closeNeeds">Close</button>
+                </div>
+                <div id="needsTools"></div>
+            </div>
+        </section>
+
         <div class="grid grid-4" id="kpis" style="margin-bottom:1rem"></div>
 
         <div class="card">
@@ -93,8 +110,79 @@
         'use strict';
         var U = UI;
         var days = 30;
+        var needsAction = null;
         var refreshBtn = document.getElementById('refreshBtn');
         refreshBtn.innerHTML = U.icon('refresh') + 'Refresh';
+
+        function needsCard(id, label, data, sub, accent, action) {
+            var el = document.getElementById(id);
+            el.className = 'stat needs-action ' + (data.count ? accent : 'is-clear');
+            el.innerHTML = '<span class="stat-label">' + U.esc(label) + '</span>' +
+                '<span class="stat-value">' + U.esc(U.number(data.count)) + '</span>' +
+                '<span class="stat-sub">' + sub + '</span>' +
+                '<span class="stat-sub">' + (data.count ? U.esc(action) + ' ' + U.icon('chevronRight') :
+                    U.icon('checkCircle') + ' None right now') + '</span>';
+        }
+
+        function renderNeedsPanel() {
+            var kind = location.hash.slice(1);
+            var isEol = kind === 'needs-eol';
+            var isOpen = isEol || kind === 'needs-sharpen';
+            document.querySelectorAll('[data-needs]').forEach(function (button) {
+                button.setAttribute('aria-expanded', String(isOpen && button.dataset.needs === kind));
+            });
+            document.getElementById('needsPanel').hidden = !isOpen;
+            if (!isOpen) return;
+            document.getElementById('needsPanelTitle').textContent = isEol ? 'Tools near end of life' : 'Long waits in Sharpen';
+            var el = document.getElementById('needsTools');
+            if (!needsAction) {
+                el.innerHTML = '<p class="muted">Loading current tools…</p>';
+                return;
+            }
+            var data = isEol ? needsAction.near_end_of_life : needsAction.long_sharpen_waits;
+            el.innerHTML = data.tools.length ? '<div class="stack-v">' + data.tools.map(function (tool) {
+                return '<a class="needs-tool-row" href="/static/job-detail.html?id=' + U.esc(encodeURIComponent(tool.job_id)) + '">' +
+                    '<div>' + U.toolId(tool.s_number, tool.set_no, tool.cam_no) + '</div>' +
+                    '<div>' + U.esc(tool.title || '') + '</div>' +
+                    '<div>' + U.stationBadge(isEol ? tool.status_station : 'sharpen') + '</div>' +
+                    '<div>' + (isEol ? '<span class="muted">Life used</span>' + U.meter(tool.percent_used) :
+                        '<span class="muted">Time in Sharpen</span><br>' + U.esc(U.hoursLabel(tool.hours_in_sharpen))) + '</div></a>';
+            }).join('') + '</div>' : U.emptyState('checkCircle', 'None right now');
+        }
+
+        function setNeedsPanel(kind) {
+            history.pushState(null, '', location.pathname + location.search + (kind ? '#' + kind : ''));
+            renderNeedsPanel();
+        }
+
+        document.querySelectorAll('[data-needs]').forEach(function (button) {
+            button.addEventListener('click', function () {
+                setNeedsPanel(location.hash === '#' + button.dataset.needs ? '' : button.dataset.needs);
+            });
+        });
+        document.getElementById('closeNeeds').addEventListener('click', function () {
+            var trigger = location.hash === '#needs-eol' ? 'needsEol' : 'needsSharpen';
+            setNeedsPanel('');
+            document.getElementById(trigger).focus();
+        });
+        window.addEventListener('hashchange', renderNeedsPanel);
+        window.addEventListener('popstate', renderNeedsPanel);
+        renderNeedsPanel();
+
+        async function loadNeedsAction() {
+            needsAction = await API.analytics('needs-action');
+            document.getElementById('needsError').innerHTML = '';
+            needsCard('needsStopped', 'Stopped lines', needsAction.stopped_lines,
+                U.keyword('emergency', '"all tools in Sharpen"') + ' or ' + U.keyword('emergency', '"blocked cam position"'),
+                'is-danger', 'View stopped lines');
+            needsCard('needsEol', 'Tools near end of life', needsAction.near_end_of_life,
+                U.esc(needsAction.near_end_of_life.threshold_percent) + '% or more of material life used',
+                'is-danger', 'View tools');
+            needsCard('needsSharpen', 'Long waits in Sharpen', needsAction.long_sharpen_waits,
+                'More than ' + U.esc(needsAction.long_sharpen_waits.threshold_hours) + ' hours in Sharpen',
+                'is-warning', 'View tools');
+            renderNeedsPanel();
+        }
 
         // ========== Chart builders ==========
 
@@ -261,6 +349,7 @@
             U.setLoading(refreshBtn, true);
             document.querySelectorAll('.period-label').forEach(function (el) { el.textContent = 'Last ' + days + ' days'; });
             await Promise.all([
+                section('needsError', loadNeedsAction),
                 section('kpis', loadOverview), section('movesChart', loadTrends), section('transitions', loadTransitions),
                 section('operators', loadOperators), section('forecast', loadForecast), section('materialStats', loadToolTables)
             ]);

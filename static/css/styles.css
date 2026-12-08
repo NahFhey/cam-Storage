@@ -439,6 +439,25 @@ kbd {
 .stat[data-station="cabinet"]::before { background: var(--st-cabinet); }
 .stat[data-station="refill"]::before { background: var(--st-refill); }
 
+/* Current exceptions on Analytics. */
+.needs-section { margin-bottom: 1rem; }
+.needs-section > .card-title { margin-bottom: 0.75rem; }
+.needs-action { min-height: var(--tap); font: inherit; color: var(--text); text-align: left;
+    grid-template-rows: auto auto 1fr auto; cursor: pointer; }
+.needs-action:hover { text-decoration: none; border-color: var(--primary); }
+.needs-action.is-danger { border-color: var(--danger); background: var(--danger-soft); }
+.needs-action.is-warning { border-color: var(--warning); background: var(--warning-soft); }
+.needs-action.is-clear .stat-value { color: var(--muted); }
+.needs-action.is-clear .kw-emergency { color: var(--muted); background: var(--surface-2); border-color: var(--border); }
+.needs-action .stat-sub { align-self: start; }
+.needs-action .stat-sub:last-child { display: flex; align-items: center; gap: 0.35rem; }
+#needsPanel { margin-top: 1rem; }
+.needs-tool-row { display: grid; grid-template-columns: 1.3fr 2fr 1fr 1fr; gap: 1rem;
+    align-items: center; min-height: var(--tap); padding: 0.75rem; color: var(--text); background: var(--surface-2);
+    border-radius: var(--radius-sm); }
+.needs-tool-row:hover { text-decoration: none; background: var(--surface-3); }
+#needsPanel[hidden], #stoppedFilter[hidden] { display: none; }
+
 .meter { display: flex; align-items: center; gap: 0.6rem; min-width: 120px; }
 .meter-track { flex: 1; height: 8px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
 .meter-fill { height: 100%; border-radius: 999px; background: var(--success); }

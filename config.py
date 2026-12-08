@@ -11,6 +11,14 @@ DEMO_MODE = os.getenv("DEMO_MODE", "false").lower() == "true"
 AUTO_BUMP_ENABLED = os.getenv("AUTO_BUMP_ENABLED", "false").lower() == "true"
 DEFAULT_OPERATOR = os.getenv("DEFAULT_OPERATOR", "kiosk")
 DEFAULT_MATERIAL_LIFE = float(os.getenv("DEFAULT_MATERIAL_LIFE", "0.375"))
+NEAR_END_OF_LIFE_PERCENT = 90
+
+try:
+    SHARPEN_LONG_WAIT_HOURS = int(os.getenv("SHARPEN_LONG_WAIT_HOURS", "24"))
+    if SHARPEN_LONG_WAIT_HOURS <= 0:
+        raise ValueError
+except ValueError as exc:
+    raise ValueError("SHARPEN_LONG_WAIT_HOURS must be a positive integer") from exc
 
 # Server settings
 HOST = os.getenv("HOST", "0.0.0.0")
