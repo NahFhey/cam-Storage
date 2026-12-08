@@ -83,7 +83,7 @@ venv/bin/python seed_data.py              # optional: sample data
 venv/bin/python main.py                   # creates/upgrades the database on start
 ```
 
-The server starts on `http://0.0.0.0:8000`. Sign in with the default admin PIN **1234** and change it under **Admin → Users**.
+The server starts on `http://0.0.0.0:8000`. On first database creation, a random six-digit admin PIN is printed once in the console and `cam_tracking.log`. Write it down: the app requires you to choose a new PIN at first sign-in.
 
 ### On Windows (Development):
 

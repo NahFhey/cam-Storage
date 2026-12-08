@@ -2,6 +2,7 @@
 Pytest configuration and shared fixtures
 """
 import pytest
+import sqlite3
 import tempfile
 import os
 from fastapi.testclient import TestClient
@@ -12,7 +13,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import config
-from database import init_database, get_db
+from database import init_database, get_db, hash_pin
 # Import-time logging must also stay outside the repository during tests.
 _test_logs = tempfile.TemporaryDirectory(prefix="cam-test-logs-")
 os.environ["CAM_LOG_PATH"] = os.path.join(_test_logs.name, "cam_tracking.log")
@@ -25,6 +26,9 @@ def test_db_path():
     with tempfile.TemporaryDirectory(prefix="cam-test-db-") as directory:
         db_path = os.path.join(directory, 'test.db')
         init_database(db_path)
+        with sqlite3.connect(db_path) as db:
+            db.execute("UPDATE users SET pin_hash = ?, must_change_pin = 0 WHERE username = 'admin'",
+                       (hash_pin('864209'),))
         yield db_path
 
 
@@ -65,10 +69,10 @@ def client(test_db_path):
 def auth_headers(client):
     """Authentication headers using PIN-based login.
 
-    Logs in with the default admin PIN (1234) and returns
+    Logs in with the known fixture admin PIN and returns
     Bearer token headers for authenticated requests.
     """
-    response = client.post("/api/auth/login", json={"pin": "1234"})
+    response = client.post("/api/auth/login", json={"pin": "864209"})
     assert response.status_code == 200, f"Login failed: {response.text}"
     token = response.json()["token"]
     return {"Authorization": f"Bearer {token}"}

@@ -109,7 +109,7 @@ Available fixtures (see `tests/conftest.py`):
 - `test_db_path`: Temporary SQLite database file, initialized with full schema
 - `test_db`: Async `aiosqlite` connection to the temporary database
 - `client`: FastAPI `TestClient` with isolated test database and rate limiting disabled
-- `auth_headers`: Admin Bearer token headers (logs in with default admin PIN `1234`)
+- `auth_headers`: Admin Bearer token headers (logs in with the known admin PIN set directly in the temporary test database; independent of first-run PIN generation)
 - `user_auth_headers`: Regular user Bearer token headers (creates a test worker, logs in with PIN `5678`)
 
 ## Writing New Tests

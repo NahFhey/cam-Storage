@@ -246,6 +246,9 @@ class TestMigration:
 
         migrate_database(path)
         migrate_database(path)  # idempotent
+        # Startup bootstraps the first admin after migration has handled history.
+        from database import init_database
+        init_database(path)
 
         conn = sqlite3.connect(path)
         assert conn.execute("SELECT priority_level FROM jobs WHERE id = 1").fetchone()[0] == "high"

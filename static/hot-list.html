@@ -94,7 +94,7 @@
                     }).join(' ') + ' The ' + U.keyword('emergency', '+' + rules.emergency_points) + ' boosts are emergencies: a stopped line.</p>' +
                     rules.always_with.map(function (pair) {
                         return '<p>' + U.keyword('boost', quoted(byKey[pair.key])) + ' always applies with ' +
-                            U.keyword('boost', quoted(byKey[pair.with])) + ': no Cabinet stock means no ready set, so together they add ' +
+                            U.keyword('boost', quoted(byKey[pair.with])) + (pair.key === 'all_in_sharpen' ? ': when every tool is in Sharpen, every cam position is blocked, so together they add ' : ': no Cabinet stock means no ready set, so together they add ') +
                             U.keyword('boost', '+' + pair.points) + '.</p>';
                     }).join('') +
                     '<p>The Hot List shows everything needing attention, stopped lines first: jobs with tools waiting in Sharpen, plus every stopped line even with nothing in Sharpen. A blocked position whose copies are all in Refill shows "Blocked: waiting on Refill".</p>';

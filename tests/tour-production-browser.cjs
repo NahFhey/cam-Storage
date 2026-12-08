@@ -1,4 +1,5 @@
 // Production-mode evidence against a temporary, isolated shop database.
+if (!process.env.CAM_ADMIN_PIN) throw new Error('Set CAM_ADMIN_PIN to the isolated shop admin PIN before running this tour.');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const {chromium} = require(process.env.PLAYWRIGHT_CORE_PATH || '/tmp/cam-tour-browser/node_modules/playwright-core');
@@ -12,7 +13,7 @@ const base = process.env.TOUR_PRODUCTION_URL || 'http://127.0.0.1:18765';
     try {
         await page.goto(base+'/static/index.html');
         await page.locator('.login-card').waitFor();
-        await page.keyboard.type('1234');
+        await page.keyboard.type(process.env.CAM_ADMIN_PIN);
         await page.locator('#loginBtn').click();
         await page.locator('.login-overlay').waitFor({state:'hidden'});
         const before=await (await page.request.get(base+'/health')).json();

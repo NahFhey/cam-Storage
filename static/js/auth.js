@@ -13,6 +13,9 @@
     var ready = false;
     var overlay = null;
     var pinPad = null;
+    var changingPin = false;
+    var firstPin = null;
+    var submitting = false;
 
     // ========== Login overlay ==========
 
@@ -28,8 +31,13 @@
             U.keypadHtml() +
             (global.AppConfig.demo_mode ? '<button type="button" class="btn btn-lg btn-block" id="demoLoginBtn">Use demo account</button>' : '') +
             '<button type="submit" class="btn btn-primary btn-xl btn-block" id="loginBtn" style="margin-top:0.85rem">Sign in</button>' +
+            '<button type="button" class="btn btn-lg btn-block hidden" id="pinSignOut" style="min-height:48px;margin-top:0.5rem">Sign out</button>' +
             '</form>';
         document.body.appendChild(overlay);
+        overlay.querySelector('#pinSignOut').addEventListener('click', async function () {
+            await global.API.logout();
+            showOverlay();
+        });
 
         var demoBtn = overlay.querySelector('#demoLoginBtn');
         if (demoBtn) demoBtn.addEventListener('click', async function () {
@@ -56,6 +64,7 @@
     }
 
     async function handleLogin() {
+        if (submitting) return;
         var btn = overlay.querySelector('#loginBtn');
         var errorEl = overlay.querySelector('#loginError');
         var dots = overlay.querySelector('#pinDots');
@@ -64,36 +73,83 @@
             errorEl.textContent = 'Enter your PIN';
             return;
         }
+        if (changingPin) {
+            if (pin.length < 4) { errorEl.textContent = 'Use at least 4 digits'; return; }
+            if (firstPin === null) {
+                firstPin = pin;
+                overlay.querySelector('.login-head p').textContent = 'Enter your new PIN again to confirm';
+                btn.textContent = 'Save new PIN';
+                errorEl.textContent = '';
+                pinPad.reset();
+                return;
+            }
+            if (pin !== firstPin) {
+                firstPin = null;
+                overlay.querySelector('.login-head p').textContent = 'Enter a new PIN (4–20 digits)';
+                btn.textContent = 'Continue';
+                errorEl.textContent = 'PINs do not match. Try again.';
+                pinPad.reset();
+                return;
+            }
+        }
+        submitting = true;
         U.setLoading(btn, true);
         errorEl.textContent = '';
         try {
-            var result = await global.API.login(pin);
+            var result = changingPin ? { user: await global.API.changePin(pin) } : await global.API.login(pin);
+            if (result.user.must_change_pin) { showChangePin(); return; }
+            firstPin = null;
             hideOverlay();
             onAuthenticated();
             U.toast('Welcome, ' + result.user.display_name, { type: 'success', duration: 2500 });
         } catch (err) {
             errorEl.textContent = err.message;
+            if (changingPin) {
+                firstPin = null;
+                overlay.querySelector('.login-head p').textContent = 'Enter a new PIN (4–20 digits)';
+                btn.textContent = 'Continue';
+            }
             dots.classList.remove('is-error');
             void dots.offsetWidth;
             dots.classList.add('is-error');
             pinPad.reset();
             global.dispatchEvent(new CustomEvent('loginFailed'));
         } finally {
+            submitting = false;
             U.setLoading(btn, false);
         }
     }
 
     function showOverlay() {
+        changingPin = false;
+        firstPin = null;
         stopInactivityTimer();
         ready = false;
         renderUserArea();
         global.Layout.refreshAdminLinks();
         overlay.classList.remove('hidden');
+        overlay.querySelector('.login-head h2').textContent = 'CAM Tracking Kiosk';
+        overlay.querySelector('.login-head p').textContent = 'Enter your PIN to sign in';
+        overlay.querySelector('#loginBtn').textContent = 'Sign in';
+        overlay.querySelector('#pinSignOut').classList.add('hidden');
+        var demo = overlay.querySelector('#demoLoginBtn');
+        if (demo) demo.classList.remove('hidden');
         pinPad.reset();
         document.querySelectorAll('main, header').forEach(function (el) { el.inert = true; });
         overlay.querySelector('#loginBtn').focus();
         overlay.querySelector('#loginError').textContent = '';
         global.dispatchEvent(new CustomEvent('authScreenReady'));
+    }
+
+    function showChangePin() {
+        showOverlay();
+        changingPin = true;
+        overlay.querySelector('.login-head h2').textContent = 'Choose a new PIN';
+        overlay.querySelector('.login-head p').textContent = 'Enter a new PIN (4–20 digits)';
+        overlay.querySelector('#loginBtn').textContent = 'Continue';
+        overlay.querySelector('#pinSignOut').classList.remove('hidden');
+        var demo = overlay.querySelector('#demoLoginBtn');
+        if (demo) demo.classList.add('hidden');
     }
 
     function hideOverlay() {
@@ -144,6 +200,7 @@
     // ========== Session lifecycle ==========
 
     function onAuthenticated() {
+        if ((global.Session.user() || {}).must_change_pin) { showChangePin(); return; }
         ready = true;
         renderUserArea();
         global.Layout.refreshAdminLinks();

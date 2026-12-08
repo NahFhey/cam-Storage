@@ -69,6 +69,12 @@ async def get_current_user(request: Request, db: aiosqlite.Connection = Depends(
     session = await get_session(db, token)
     if not session:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session expired or invalid")
+    cursor = await db.execute('SELECT must_change_pin FROM users WHERE id = ?', (session['user_id'],))
+    row = await cursor.fetchone()
+    session['must_change_pin'] = bool(row and row['must_change_pin'])
+    allowed = {('GET', '/api/auth/me'), ('POST', '/api/auth/logout'), ('POST', '/api/auth/change-pin')}
+    if session['must_change_pin'] and (request.method, request.url.path.rstrip('/')) not in allowed:
+        raise HTTPException(status_code=403, detail='PIN change required')
     return session
 
 

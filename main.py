@@ -16,6 +16,7 @@ from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
 import config
+from app.body_limit import UploadBodyLimitMiddleware
 from app.limiter import limiter
 from app.routers import analytics, auth, cam_items, jobs, moves, priority, system, drawings
 from database import init_database, migrate_database, reset_pool
@@ -43,6 +44,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="CAM Tracking Kiosk API", version=system.APP_VERSION, lifespan=lifespan)
+app.add_middleware(UploadBodyLimitMiddleware)
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 

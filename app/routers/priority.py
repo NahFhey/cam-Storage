@@ -14,13 +14,11 @@ from app.schemas import PriorityModifier, Top5Update
 from app.utils import fetch_all, fetch_one, record_priority_change
 from business_logic import (PRIORITY_ALWAYS_WITH, PRIORITY_BOOST_RULES, PRIORITY_EMERGENCY_KEYS,
                             PRIORITY_MUTUALLY_EXCLUSIVE, calculate_priority,
-                            generate_all_jobs_ranked, generate_hot_list)
+                            generate_all_jobs_ranked, generate_hot_list,
+                            is_emergency as _is_emergency, parse_top5, seed_top5)
 from database import get_config_value, get_db, set_config_value
 
 router = APIRouter(prefix="/api")
-
-TOP5_SIZE = 5
-
 
 _EMERGENCY_LABELS = {rule['label'] for rule in PRIORITY_BOOST_RULES
                      if rule['key'] in PRIORITY_EMERGENCY_KEYS}
@@ -92,10 +90,6 @@ async def get_priority_rules():
     }
 
 
-def _is_emergency(job):
-    return job['all_in_sharpen'] or job['has_blocked_position']
-
-
 async def _write_top5(db, stored):
     await set_config_value('top5_list', json.dumps(stored), db=db)
 
@@ -104,12 +98,8 @@ async def _read_or_seed_top5(db, ranked):
     """Read the admin list, seeding only a missing key (caller commits)."""
     value = await get_config_value('top5_list', db=db)
     if value is not None:
-        return json.loads(value)
-    stored = {
-        'job_ids': [job['job_id'] for job in ranked if not _is_emergency(job)][:TOP5_SIZE],
-        'set_by': None,
-        'set_at': None,
-    }
+        return parse_top5(value)
+    stored = seed_top5(ranked)
     await _write_top5(db, stored)
     return stored
 

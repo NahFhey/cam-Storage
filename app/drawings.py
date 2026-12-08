@@ -52,6 +52,50 @@ def content_disposition(kind, filename):
     return f'{mode}; filename="{fallback}"; filename*=UTF-8\'\'{quote(name, safe="")}'
 
 
+def _compact_svg_value(value):
+    return ''.join(c for c in value if not c.isspace() and unicodedata.category(c)[0] != 'C').lower()
+
+
+def _local_svg_reference(value):
+    value = _compact_svg_value(value)
+    return value.startswith('#') or value.startswith('data:image/')
+
+
+def _check_svg_style(value):
+    # Decode CSS escapes as well as the XML entities decoded by ElementTree.
+    value = re.sub(r'/\*.*?\*/', '', value, flags=re.S)
+    def unescape(match):
+        code = match.group(1)
+        return chr(int(code, 16)) if code and 0 < int(code, 16) <= 0x10ffff else (match.group(2) or '')
+    value = re.sub(r'\\(?:([0-9a-fA-F]{1,6})\s?|([^\r\n])|\r?\n)', unescape, value)
+    if '@import' in value.lower():
+        raise HTTPException(400, 'SVG style @import is not allowed')
+    for match in re.finditer(r'url\s*\((.*?)\)', value, re.I | re.S):
+        if not _local_svg_reference(match.group(1).strip().strip('\'"')):
+            raise HTTPException(400, 'SVG style external url() is not allowed')
+
+
+def _check_svg_tree(root):
+    for node in root.iter():
+        local = node.tag.rsplit('}', 1)[-1].lower()
+        if local in ('script', 'foreignobject'):
+            raise HTTPException(400, f'SVG {local} elements are not allowed')
+        if local == 'style':
+            _check_svg_style(''.join(node.itertext()))
+        for name, value in node.attrib.items():
+            attr = name.rsplit('}', 1)[-1].lower()
+            if attr.startswith('on'):
+                raise HTTPException(400, 'SVG event attributes are not allowed')
+            compact = _compact_svg_value(value)
+            if (compact.startswith(('javascript:', 'vbscript:')) or
+                    compact.startswith('data:') and not compact.startswith('data:image/')):
+                raise HTTPException(400, 'SVG unsafe URL scheme is not allowed')
+            if attr == 'href' and not _local_svg_reference(value):
+                raise HTTPException(400, 'SVG external href is not allowed')
+            if attr == 'style':
+                _check_svg_style(value)
+
+
 def sniff_kind(content, filename):
     ext = Path(filename).suffix.lower()
     prefix = content.lstrip(b'\xef\xbb\xbf \t\r\n').lower()
@@ -84,6 +128,7 @@ def sniff_kind(content, filename):
                     any(attr.rsplit('}', 1)[-1].lower().startswith('on')
                         for node in root.iter() for attr in node.attrib)):
                 raise HTTPException(400, 'SVG script, event attributes and javascript: URLs are not allowed')
+            _check_svg_tree(root)
             kind = 'svg'
     if claimed and kind != claimed:
         raise HTTPException(400, f'Drawing content mismatch: {ext} requires {claimed.upper()} content')

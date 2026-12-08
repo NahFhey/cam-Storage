@@ -89,7 +89,7 @@ async def search(request: Request, q: str, db: aiosqlite.Connection = Depends(ge
         # Tools all belong to the resolved job; include its S-number for display
         for cam in cam_items:
             cam['s_number'] = result['job']['s_number']
-    except (ValueError, OverflowError) as e:
+    except ValueError as e:
         logger.debug("Entry parsing failed for search query %r: %s", q, e)
 
     q_stripped = query[1:] if query[:1].lower() == 's' else query

@@ -160,11 +160,11 @@ def test_hot_list_and_admin_link_to_priority_help():
     assert re.search(r'<a\b(?=[^>]*\bid="priorityHelpLink")(?=[^>]*\bhref="/static/priority-help.html")[^>]*>', admin)
 
 
-def test_tour_remains_independent_of_priority_help_and_rules():
+def test_tour_uses_priority_rules_without_navigating_to_help():
     tour = (ROOT / 'static/js/tour.js').read_text()
     assert 'priority-help' not in tour
     assert '/api/priority-rules' not in tour
-    assert 'priorityRules' not in tour
+    assert 'API.priorityRules()' in tour
 
 
 def test_color_key_has_one_home_and_shows_on_hot_list_top5_and_help():

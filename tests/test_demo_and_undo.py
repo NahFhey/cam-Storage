@@ -274,7 +274,7 @@ def test_demo_login_on_is_admin(client, monkeypatch):
 @pytest.mark.parametrize('action', ['import', 'export', 'create_user', 'delete_user', 'pin', 'config'])
 @pytest.mark.parametrize('demo', [False, True])
 def test_demo_blocked_actions_and_production_access(action, demo, client, auth_headers, test_db_path, monkeypatch):
-    # Prepare real valid requests first, so a 403 is not hiding invalid input.
+    # Prepare valid requests; the demo body cap rejects a full DB before parsing.
     u = client.post('/api/users', headers=auth_headers, json={'username':'second', 'display_name':'Second', 'pin':'6789'}).json()
     backup = open(test_db_path, 'rb').read() if action == 'import' else None
     monkeypatch.setattr(config, 'DEMO_MODE', demo)
@@ -290,9 +290,10 @@ def test_demo_blocked_actions_and_production_access(action, demo, client, auth_h
         r = client.patch('/api/users/'+str(u['id']), headers=auth_headers, json={'pin':'7890'})
     else:
         r = client.patch('/api/config', headers=auth_headers, json={'default_material_life':.4, 'auto_bump_enabled':False})
-    assert r.status_code == (403 if demo else 200), r.text
+    expected = 413 if demo and action == 'import' else (403 if demo else 200)
+    assert r.status_code == expected, r.text
     if demo:
-        assert r.json()['detail'] == 'Disabled in the demo'
+        assert r.json()['detail'] == ('Request body too large (limit 0.0625 MB)' if action == 'import' else 'Disabled in the demo')
         if action == 'config':
             assert client.get('/api/config').json()['default_material_life'] == .375
 

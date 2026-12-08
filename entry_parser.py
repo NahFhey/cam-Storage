@@ -22,6 +22,11 @@ class ParsedEntry:
     cam_no: Optional[int] = None
     confidence: str = "exact"  # exact, partial, ambiguous
 
+    def __post_init__(self):
+        for label, number in (('S-number', self.s_number), ('Set number', self.set_no), ('Cam number', self.cam_no)):
+            if number is not None and int(number) > 2**63 - 1:
+                raise ValueError(f'{label} exceeds the SQLite integer limit')
+
 def parse_manual_entry(entry: str) -> ParsedEntry:
     """
     Parse a manual tool entry string into components.

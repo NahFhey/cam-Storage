@@ -22,10 +22,23 @@
         info('entry', '.nav', 'Top navigation', 'Entry records moves; Hot List prioritizes work; Search finds tooling; Analytics explains trends. Supervisors also see Admin.'),
         info('entry', '#userArea', 'Who is signed in', 'Luis’s name identifies the operator recorded on each move. Sign out here when another person takes over.')
     ];
+    var rankingCopy = 'Score combines Priority Level, the admin’s Top 5 Modifier and automatic boosts from the current tooling state. Emergency conditions rank first.';
+    function rankingText() { return rankingCopy; }
+    async function loadRankingText() {
+        try {
+            var rules = await global.API.priorityRules();
+            var levels = rules.levels.slice().sort(function (a, b) { return a.points - b.points; });
+            var low = levels[0], high = levels[levels.length - 1];
+            var small = rules.boosts.filter(function (boost) { return rules.emergency_keys.indexOf(boost.key) < 0; });
+            rankingCopy = 'Score = Priority Level (' + low.label + ' ' + low.points + ' to ' + high.label + ' ' + high.points +
+                ') + Top 5 Modifier (set by an admin) + automatic boosts. Each emergency condition adds +' + rules.emergency_points +
+                '. Smaller boosts: ' + small.map(function (boost) { return boost.label + ' (+' + boost.points + ')'; }).join('; ') + '.';
+        } catch (e) { /* Keep the description without numbers when rules are unavailable. */ }
+    }
     var hotInfo = [
         info('hot-list', '#summary', 'The hot list at a glance', 'The Hot List shows tools waiting in Sharpen plus every stopped line, even with nothing in Sharpen; stopped lines come first.'),
         info('hot-list', '#hotList thead', 'Read the ranked columns', 'Score and flags such as BLOCKED explain urgency; sets ready shows available replacements. Tools by station shows where the work is waiting.'),
-        info('hot-list', '#hotList + details', 'How ranking works', 'Score = Priority Level (Low 0 to Top 4) + Top 5 Modifier (set by an admin) + automatic boosts. A "blocked cam position" or "all tools in Sharpen" adds +1000; stock shortages such as "no sets ready" or "3 or more tools in Refill" add smaller boosts.', {ranking:true})
+        info('hot-list', '#hotList + details', 'How ranking works', rankingText, {ranking:true})
     ];
     var jobInfo = [
         info('job', '#stationTiles', 'This job’s station totals', 'These totals cover every set of the job. Check whether enough sharpened tooling is available before planning a swap.'),
@@ -242,7 +255,7 @@
                 if (s.material && !document.querySelector('dialog[open]')) document.querySelector('#stationGrid [data-station="cabinet"]').click();
             }
             if (state.mode === 'story' && (s.lookup || s.title === 'End of shift') && global.EntryTourView) EntryTourView.reset();
-            if (s.ranking) { var details = document.querySelector('#hotList + details'); if (details) details.open = true; }
+            if (s.ranking) { await loadRankingText(); var details = document.querySelector('#hotList + details'); if (details) details.open = true; }
             if (s.bump && document.querySelector('#bumpBanner.hidden') && state.bumpText) {
                 var banner = document.querySelector('#bumpBanner'); banner.textContent = state.bumpText; banner.classList.remove('hidden');
             }

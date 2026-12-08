@@ -164,6 +164,15 @@ def test_old_schema_migration_is_idempotent(tmp_path):
     # Literal pre-modifier schemas: migration must preserve their existing rows.
     with sqlite3.connect(path) as db:
         db.executescript("""
+            CREATE TABLE users (
+                id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE,
+                display_name TEXT NOT NULL, pin_hash TEXT NOT NULL,
+                role TEXT NOT NULL DEFAULT 'user', active BOOLEAN NOT NULL DEFAULT 1,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            INSERT INTO users (id, username, display_name, pin_hash, role)
+                VALUES (1, 'admin', 'Administrator', 'unused', 'admin');
             CREATE TABLE jobs (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 s_number TEXT NOT NULL UNIQUE,
