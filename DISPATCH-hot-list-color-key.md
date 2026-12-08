@@ -1,6 +1,5 @@
 ---
-status: ready
-blocked-by: [hot-list-fixes]
+status: active
 ---
 # DISPATCH — hot-list-color-key
 
