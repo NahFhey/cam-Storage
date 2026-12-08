@@ -340,3 +340,14 @@ def test_zip_restore_accepts_database_larger_than_drawing_cap(client, auth_heade
                            files={'file': ('backup.zip', exported.content)})
     assert response.status_code == 200, response.text
     assert response.json()['drawings_restored'] == 1
+
+
+
+def test_upload_refused_in_demo_mode(client, auth_headers, shop, monkeypatch):
+    """Public demo: every visitor gets an admin session, so uploads must be off."""
+    import config
+    monkeypatch.setattr(config, 'DEMO_MODE', True)
+    response = upload(client, auth_headers, shop)
+    assert response.status_code == 403
+    monkeypatch.setattr(config, 'DEMO_MODE', False)
+    assert upload(client, auth_headers, shop).status_code == 200

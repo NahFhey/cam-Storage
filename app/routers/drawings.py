@@ -28,6 +28,8 @@ async def list_drawings(job_id: int, db: aiosqlite.Connection = Depends(get_db))
 @router.put('/jobs/{job_id}/drawings/{cam_no}')
 async def upload_drawing(job_id: int, cam_no: int, file: UploadFile = File(...),
                          db: aiosqlite.Connection = Depends(get_db), admin=Depends(get_admin_user)):
+    if config.DEMO_MODE:
+        raise HTTPException(status_code=403, detail="Drawing uploads are disabled in the demo")
     await require_one(db, 'SELECT id FROM cam_items WHERE job_id = ? AND cam_no = ?',
                       (job_id, cam_no), 'Job or cam position not found')
     directory = drawings_dir()
