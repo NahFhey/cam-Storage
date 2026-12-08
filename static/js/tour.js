@@ -23,7 +23,7 @@
         info('entry', '#userArea', 'Who is signed in', 'Luis’s name identifies the operator recorded on each move. Sign out here when another person takes over.')
     ];
     var hotInfo = [
-        info('hot-list', '#summary', 'The hot list at a glance', 'The summary cards show jobs needing attention and their workload. Use them to gauge how much urgent work is waiting.'),
+        info('hot-list', '#summary', 'The hot list at a glance', 'The Hot List shows tools waiting in Sharpen plus every stopped line, even with nothing in Sharpen; stopped lines come first.'),
         info('hot-list', '#hotList thead', 'Read the ranked columns', 'Score and flags such as BLOCKED explain urgency; sets ready shows available replacements. Tools by station shows where the work is waiting.'),
         info('hot-list', '#hotList + details', 'How ranking works', 'Score = Priority Level (Low 0 to Top 4) + Top 5 Modifier (set by an admin) + automatic boosts. A "blocked cam position" or "all tools in Sharpen" adds +1000; stock shortages such as "no sets ready" or "3 or more tools in Refill" add smaller boosts.', {ranking:true})
     ];

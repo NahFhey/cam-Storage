@@ -16,6 +16,7 @@ JOBS = [
     ('2140', 'Console support gusset', 'high'),
     ('2215', 'Wheelhouse attachment', 'medium'),
     ('2301', 'Latch striker plate', 'urgent'),
+    ('2416', 'Roof rail connector', 'top'),
 ]
 # Customer schedules that change the order among non-emergency jobs.
 MODIFIERS = {
@@ -108,9 +109,11 @@ def seed_demo(path, *, now=None):
         for i, name in enumerate(OPERATORS):
             db.execute('INSERT INTO users (username, display_name, pin_hash, role) VALUES (?, ?, ?, ?)',
                        (name.lower(), name, hash_pin(str(6100+i)), 'user'))
+        job_ids = {}
         for j, (number, title, priority) in enumerate(JOBS):
             job = db.execute('INSERT INTO jobs (s_number, title, priority_level, created_at) VALUES (?, ?, ?, ?)',
                              (number, title, priority, stamp(0))).lastrowid
+            job_ids[number] = job
             db.execute("""INSERT INTO priority_changes
                 (job_id, changed_by_user_id, changed_by_username, old_priority, new_priority,
                  reason, source, kind, changed_at) VALUES (?, 1, 'demo', ?, ?, ?, 'all_jobs', 'level', ?)""",
@@ -135,7 +138,11 @@ def seed_demo(path, *, now=None):
                     # The other jobs supply Cabinet/Active pairs at the same cam position.
                     # Other jobs have a complete active set and mostly cabinet stock,
                     # with one cam awaiting sharpening and one awaiting new steels.
-                    if j == 1:
+                    if number == '2416':
+                        # Every copy of cam position 1 needs new steels; none
+                        # of this stopped job's tools can be sharpened yet.
+                        target = 'refill' if cam_no == 1 else 'cabinet'
+                    elif j == 1:
                         target = 'sharpen'
                     elif set_no == 1:
                         target = 'active'
@@ -177,3 +184,7 @@ def seed_demo(path, *, now=None):
                         station = to
                     db.execute('UPDATE cam_items SET status_station = ?, status_updated_at = ? WHERE id = ?', (station, last_time, cid))
             db.execute('UPDATE jobs SET created_at = (SELECT MIN(created_at) FROM cam_items WHERE job_id = ?) WHERE id = ?', (job, job))
+        db.execute("INSERT INTO config (key, value) VALUES ('top5_list', ?)",
+                   (json.dumps({'job_ids': [job_ids[number] for number in (*MODIFIERS, '1793', '2301')],
+                                'set_by': 'Demo visitor',
+                                'set_at': (now or datetime.now(timezone.utc)).isoformat()}),))

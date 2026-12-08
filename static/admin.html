@@ -308,7 +308,7 @@
                 { key: 'priority_level', label: 'Priority Level', sortValue: function (j) { return U.PRIORITIES.indexOf(j.priority_level); }, render: function (j) {
                     return '<select class="select select-sm" data-priority="' + j.id + '" style="width:auto" aria-label="Priority Level for S' + esc(j.s_number) + '">' + priorityOptions(j.priority_level) + '</select>';
                 } },
-                { key: 'priority_modifier', label: 'Top 5 Modifier', render: modifierEditor },
+                { key: 'priority_modifier', label: 'Top 5 Modifier', render: function (j) { return U.keyword('modifier', j.priority_modifier || 0); } },
                 { key: 'created_at', label: 'Created', render: function (j) { return '<span class="nowrap">' + U.formatDate(j.created_at) + '</span>'; } },
                 { key: null, label: '', className: 'text-right', render: function (j) {
                     return '<div class="row" style="justify-content:flex-end;gap:0.35rem;flex-wrap:nowrap">' +
@@ -328,7 +328,6 @@
         function jobById(id) { return allJobs.filter(function (j) { return j.id === Number(id); })[0]; }
 
         function bindJobRows(root) {
-            bindModifierEditors(root, allJobs, 'all_jobs');
             root.querySelectorAll('[data-priority]').forEach(function (sel) {
                 sel.addEventListener('change', async function () {
                     var job = jobById(sel.dataset.priority);
@@ -518,55 +517,6 @@
         document.getElementById('refreshTop5Btn').addEventListener('click', loadTop5);
         document.getElementById('setTop5Btn').addEventListener('click', openSetTop5);
         document.getElementById('escalationPeriod').addEventListener('change', loadEscalation);
-
-        function modifierEditor(job) {
-            var id = job.job_id || job.id;
-            return '<form class="row" data-modifier-job="' + id + '">' +
-                '<input type="number" class="input select-sm modifier-input" data-modifier="' + id +
-                '" value="' + (job.priority_modifier || 0) + '" min="0" max="100" step="1" required' +
-                ' aria-label="Top 5 Modifier for S' + esc(job.s_number) + '">' +
-                '<button type="submit" class="btn btn-sm">Save</button></form>';
-        }
-
-        function bindModifierEditors(root, jobs, source) {
-            root.querySelectorAll('[data-modifier-job]').forEach(function (form) {
-                form.addEventListener('submit', async function (e) {
-                    e.preventDefault();
-                    var job = jobs.filter(function (j) { return (j.job_id || j.id) === Number(form.dataset.modifierJob); })[0];
-                    var input = form.querySelector('[data-modifier]');
-                    var old = job.priority_modifier || 0;
-                    if (!input.reportValidity()) return;
-                    var next = Number(input.value);
-                    if (next === old) return;
-                    var button = form.querySelector('button');
-                    button.disabled = true;
-                    try {
-                        var reason = await U.promptDialog('Change S' + job.s_number + ' Top 5 Modifier to ' + next + '?', {
-                            label: 'Reason (recorded in the audit log)', placeholder: 'e.g. Customer expedite',
-                            confirmLabel: 'Save Top 5 Modifier', requiredMessage: 'A reason is required'
-                        });
-                        if (!reason) { input.value = old; return; }
-                        await API.setPriorityModifier(job.job_id || job.id, {
-                            priority_modifier: next, reason: reason, source: source
-                        });
-                        job.priority_modifier = next;
-                        U.toast('S' + job.s_number + ' Top 5 Modifier set to ' + next, { type: 'success' });
-                        if (source === 'top5') {
-                            loaded.jobs = false;
-                            await loadTop5();
-                        } else {
-                            loaded.top5 = false;
-                            await loadJobs();
-                        }
-                    } catch (err) {
-                        input.value = old;
-                        U.toast(err.message, { type: 'error' });
-                    } finally {
-                        button.disabled = false;
-                    }
-                });
-            });
-        }
 
         async function loadTop5() {
             try {
@@ -763,7 +713,7 @@
                     { key: 'changed_by_username', label: 'By', render: function (c) { return esc(c.changed_by_username); } },
                     { key: 'new_priority', label: 'Change', sortable: false, render: function (c) { if (c.kind === 'modifier') return '<span class="nowrap"><span class="badge">Top 5 Modifier</span> ' + esc(c.old_priority) + ' → ' + esc(c.new_priority) + '</span>'; return '<span class="nowrap"><span class="badge">Priority Level</span> ' + U.priorityBadge(c.old_priority) + '<span class="arrow">→</span>' + U.priorityBadge(c.new_priority) + '</span>'; } },
                     { key: 'reason', label: 'Reason', render: function (c) { return esc(c.reason); } },
-                    { key: 'source', label: 'Source', render: function (c) { return c.source === 'top5' ? 'Top 5' : 'All jobs'; } }
+                    { key: 'source', label: 'Source', render: function (c) { return esc({ top5: 'Top 5', all_jobs: 'All jobs', migration: 'Migration' }[c.source] || c.source); } }
                 ], { rows: data.items, sortKey: 'changed_at', empty: U.emptyState('clock', 'No priority changes yet') });
             } catch (err) {
                 el.innerHTML = U.inlineAlert(err.message, 'error');

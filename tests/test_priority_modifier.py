@@ -66,7 +66,8 @@ def test_emergencies_outrank_maximum_non_emergency_score(emergency):
 def test_rank_job_treats_null_modifier_as_zero():
     item = _rank_job(dict(id=1, s_number='1', title=None, priority_level='low', priority_modifier=None,
                          total_count=2, sharpen_count=0, cabinet_count=2, active_count=0, refill_count=0,
-                         has_complete_active_set=0, has_blocked_position=0, available_sets=2, oldest_update=None))
+                         has_complete_active_set=0, has_blocked_position=0, blocked_waiting_on_refill=0,
+                         available_sets=2, oldest_update=None, sharpen_since=None))
     assert item['priority_modifier'] == 0
     assert_breakdown(item)
 
@@ -105,78 +106,48 @@ def test_modifier_requires_admin(client, user_auth_headers, ranked_shop):
     assert response.status_code == 403
 
 
-@pytest.mark.parametrize('reason', [None, '', '   '])
-def test_modifier_change_requires_reason(client, auth_headers, ranked_shop, reason):
-    body = {'priority_modifier': 20}
-    if reason is not None:
-        body['reason'] = reason
-    response = client.put(f'/api/jobs/{ranked_shop[-1]}/priority-modifier', headers=auth_headers, json=body)
-    assert response.status_code == 400
-    assert response.json() == {'detail': 'Reason is required when changing the Top 5 Modifier'}
-    assert client.get(f'/api/jobs/{ranked_shop[-1]}').json()['job']['priority_modifier'] == 0
-    assert client.get('/api/priority-changes', headers=auth_headers).json()['total'] == 0
-
-
-@pytest.mark.parametrize('value', [-1, 101, 5.5, 5.0, '5', True, None])
-def test_modifier_rejects_non_strict_or_out_of_range_values(client, auth_headers, ranked_shop, value):
-    response = client.put(f'/api/jobs/{ranked_shop[-1]}/priority-modifier', headers=auth_headers,
-                          json={'priority_modifier': value, 'reason': 'x'})
-    assert response.status_code == 422
-    assert client.get('/api/priority-changes', headers=auth_headers).json()['total'] == 0
-
-
-def test_modifier_rejects_invalid_source(client, auth_headers, ranked_shop):
-    for source in ('other', None):
-        response = client.put(f'/api/jobs/{ranked_shop[-1]}/priority-modifier', headers=auth_headers,
-                              json={'priority_modifier': 20, 'reason': 'x', 'source': source})
-        assert response.status_code == 422
-
-
-def test_modifier_unknown_job(client, auth_headers):
-    response = client.put('/api/jobs/99999/priority-modifier', headers=auth_headers,
-                          json={'priority_modifier': 20, 'reason': 'Expedite'})
-    assert response.status_code == 404
-
-
-@pytest.mark.parametrize('source', ['top5', 'all_jobs'])
-def test_modifier_records_history_noop_and_changes_rank(client, auth_headers, ranked_shop, test_db_path, source):
-    job = ranked_shop[5]
-    stored = client.get('/api/top5', headers=auth_headers).json()['top5']
-    before = client.get('/api/hot-list').json()
-    response = client.put(f'/api/jobs/{job}/priority-modifier', headers=auth_headers,
-                          json={'priority_modifier': 100, 'reason': '  Customer expedite  ', 'source': source})
-    assert response.status_code == 200
-    assert response.json() == {'success': True, 'changed': True, 'job_id': job, 'old': 30, 'new': 100}
-    assert client.get(f'/api/jobs/{job}').json()['job']['priority_modifier'] == 100
-    assert next(j for j in client.get('/api/jobs').json()['items'] if j['id'] == job)['priority_modifier'] == 100
-    assert client.get('/api/top5', headers=auth_headers).json()['top5'] == stored
-    after = client.get('/api/hot-list').json()
-    assert after[0]['job_id'] == job and after != before
-    assert 'priority_modifier' not in after[0] and 'score_breakdown' not in after[0]
-    history = client.get('/api/priority-changes', headers=auth_headers).json()
-    assert history['total'] == 1
-    row = history['items'][0]
-    assert (row['kind'], row['old_priority'], row['new_priority'], row['changed_by_username'], row['reason'], row['source']) == (
-        'modifier', '30', '100', 'admin', 'Customer expedite', source)
-    assert row['changed_at'] and row['changed_by_user_id']
+@pytest.mark.parametrize('body', [
+    {}, {'priority_modifier': 20}, {'priority_modifier': 100, 'reason': 'Customer expedite'},
+    {'priority_modifier': -1}, {'priority_modifier': 101}, {'priority_modifier': 5.5},
+    {'priority_modifier': '5'}, {'priority_modifier': True}, {'priority_modifier': None},
+    {'source': 'other'}, [], None,
+])
+def test_single_job_modifier_refuses_every_body_without_writes(client, auth_headers, ranked_shop, test_db_path, body):
+    job = ranked_shop[0]
     with sqlite3.connect(test_db_path) as db:
-        assert db.execute('SELECT kind, old_priority, new_priority FROM priority_changes').fetchall() == [('modifier', '30', '100')]
-    response = client.put(f'/api/jobs/{job}/priority-modifier', headers=auth_headers, json={'priority_modifier': 100})
-    assert response.status_code == 200 and response.json()['changed'] is False
-    assert client.get('/api/priority-changes', headers=auth_headers).json()['total'] == 1
-    # Both inclusive endpoints are valid, with the default source recorded.
-    response = client.put(f'/api/jobs/{job}/priority-modifier', headers=auth_headers,
-                          json={'priority_modifier': 0, 'reason': 'Schedule restored'})
-    assert response.status_code == 200
-    assert client.get('/api/priority-changes', headers=auth_headers).json()['items'][0]['source'] == 'all_jobs'
+        before = (db.execute('SELECT * FROM jobs').fetchall(),
+                  db.execute('SELECT * FROM priority_changes').fetchall())
+    response = client.put(f'/api/jobs/{job}/priority-modifier', headers=auth_headers, json=body)
+    assert response.status_code == 409
+    assert response.json() == {'detail': 'The Top 5 Modifier is set in the Set Top 5 popup on the admin Top 5 tab'}
+    with sqlite3.connect(test_db_path) as db:
+        assert before == (db.execute('SELECT * FROM jobs').fetchall(),
+                          db.execute('SELECT * FROM priority_changes').fetchall())
 
 
-def test_history_kinds_and_analytics_only_level_transitions(client, auth_headers, ranked_shop):
+def test_single_job_modifier_refuses_missing_or_malformed_body_and_unknown_job(client, auth_headers):
+    for body in (None, '{broken'):
+        response = client.put('/api/jobs/99999/priority-modifier', headers=auth_headers, content=body)
+        assert response.status_code == 409
+
+
+def test_single_job_modifier_requires_login(client):
+    assert client.put('/api/jobs/1/priority-modifier', json={}).status_code in (401, 403)
+
+
+def test_history_kinds_and_analytics_only_level_transitions(client, auth_headers, ranked_shop, test_db_path):
     job = ranked_shop[5]
+    assert client.put('/api/top5', headers=auth_headers,
+                      json={'rows': [{'job_id': job, 'priority_modifier': 30}],
+                            'reason': 'Set list'}).status_code == 200
+    # Start the analytics interval with only the changes under test.
+    with sqlite3.connect(test_db_path) as db:
+        db.execute('DELETE FROM priority_changes')
     assert client.patch(f'/api/jobs/{job}', headers=auth_headers,
                         json={'priority_level': 'top', 'reason': 'Customer expedite'}).status_code == 200
-    assert client.put(f'/api/jobs/{job}/priority-modifier', headers=auth_headers,
-                      json={'priority_modifier': 40, 'reason': 'Assembly slot', 'source': 'top5'}).status_code == 200
+    assert client.put('/api/top5', headers=auth_headers,
+                      json={'rows': [{'job_id': job, 'priority_modifier': 40}],
+                            'reason': 'Assembly slot'}).status_code == 200
     history = client.get('/api/priority-changes', headers=auth_headers).json()
     assert {r['kind'] for r in history['items']} == {'level', 'modifier'}
     analytics = client.get('/api/priority-changes/analytics', headers=auth_headers).json()

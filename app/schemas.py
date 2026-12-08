@@ -1,7 +1,7 @@
 """Request models with validation."""
 import json
 
-from typing import Annotated, Dict, List, Literal, Optional
+from typing import Annotated, Dict, List, Optional
 
 from pydantic import AfterValidator, BaseModel, Field, StrictInt, field_validator
 
@@ -51,12 +51,6 @@ class JobUpdate(BaseModel):
     notes: Optional[str] = Field(None, max_length=1000)
     reason: Optional[str] = Field(None, max_length=500, description="Required when changing priority")
     source: PriorityChangeSource = "all_jobs"
-
-
-class PriorityModifierUpdate(BaseModel):
-    priority_modifier: PriorityModifier
-    reason: Optional[str] = Field(None, max_length=500)
-    source: Literal['top5', 'all_jobs'] = 'all_jobs'
 
 
 class Top5Row(BaseModel):

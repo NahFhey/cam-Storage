@@ -33,7 +33,8 @@
 
         <section class="card">
             <h2 class="card-title" id="purpose">What the score is for</h2>
-            <p>The score orders the Hot List. A higher score means sharpen that job first. It combines the admin’s priorities with the tooling available for the job.</p>
+            <p>The score orders the Hot List: everything needing attention, stopped lines first. It shows jobs with tools waiting in Sharpen, plus every stopped line even with nothing in Sharpen. A blocked position whose copies are all in Refill shows "Blocked: waiting on Refill".</p>
+            <p>Higher scores come first, then higher Priority Level points, then jobs with cams in Sharpen, then the earliest time a current cam entered Sharpen, then S-number ascending (numeric when both are all digits, otherwise text order).</p>
         </section>
         <section class="card">
             <h2 class="card-title" id="formula">The formula</h2>
@@ -46,7 +47,7 @@
         </section>
         <section class="card">
             <h2 class="card-title" id="modifier"><span class="kw kw-modifier">Top 5 Modifier</span></h2>
-            <p>The Top 5 Modifier is an extra priority adjustment, set in the Top 5 popup or in All Jobs. Only admins can change it. A reason is required, and the change is recorded in the priority change history.</p>
+            <p>Only Top 5 jobs carry a Top 5 Modifier, set by an admin in the Set Top 5 popup on the admin Top 5 tab. All Jobs shows the value. Leaving the Top 5 resets the Top 5 Modifier to zero. A reason is required for changes, which are recorded in the priority change history.</p>
             <div id="modifierNumbers" data-rules aria-live="polite"><p class="muted">Loading the current Top 5 Modifier range…</p></div>
         </section>
         <section class="card">
@@ -108,6 +109,10 @@
                 rules.mutually_exclusive.map(function (pair) {
                     return '<p><strong>Either/or:</strong> ' + pair.map(function (key) { return kw('boost', quoted(byKey[key])); }).join(' or ') +
                         '. Only one of these set-count boosts can apply to a job at a time.</p>';
+                }).join('') + rules.always_with.map(function (pair) {
+                    return '<p>' + kw('boost', quoted(byKey[pair.key])) + ' always applies with ' +
+                        kw('boost', quoted(byKey[pair.with])) + ': no Cabinet stock means no ready set, so together they add ' +
+                        kw('boost', '+' + pair.points) + '.</p>';
                 }).join('');
 
             var smallBoosts = rules.boosts.filter(function (boost) { return rules.emergency_keys.indexOf(boost.key) < 0; });

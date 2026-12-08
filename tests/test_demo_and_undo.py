@@ -399,7 +399,7 @@ def test_demo_history_follows_shop_cycle_and_working_shifts(test_db_path, local_
         if start <= at.date() < now.date():
             recent[at.date()] += 1
 
-    assert len(cams) == len(previous) == 117
+    assert len(cams) == len(previous) == 141
     for cid, station, created_at, updated_at in cams:
         assert previous[cid] == station
         assert first_times[cid] == created_at
@@ -453,10 +453,10 @@ def test_demo_reset_and_seed_analytics(client, auth_headers, test_db_path, monke
     monkeypatch.setattr(config, 'DEMO_MODE', True)
     login = client.post('/api/auth/demo-login').json()
     headers = {'Authorization':'Bearer '+login['token']}
-    assert len(client.get('/api/jobs?limit=100').json()['items']) == 8
+    assert len(client.get('/api/jobs?limit=100').json()['items']) == 9
     hot = client.get('/api/hot-list').json()
-    assert len(hot) == 8
-    assert sum(j['has_blocked_position'] for j in hot) == 1
+    assert len(hot) == 9
+    assert sum(j['has_blocked_position'] for j in hot) == 2
     assert sum(j['all_in_sharpen'] for j in hot) == 1
     forecast = client.get('/api/analytics/refill-forecast').json()
     assert any(c['percent_used'] > 90 for c in forecast)
@@ -478,7 +478,7 @@ def test_demo_reset_and_seed_analytics(client, auth_headers, test_db_path, monke
     r = client.post('/api/jobs', headers=headers, json={'s_number':'9999','title':'Remove me'})
     assert r.status_code == 200
     assert client.post('/api/demo/reset', headers=headers).status_code == 200
-    assert len(client.get('/api/jobs?limit=100').json()['items']) == 8
+    assert len(client.get('/api/jobs?limit=100').json()['items']) == 9
     assert not any(j['s_number'] == '9999' for j in client.get('/api/jobs?limit=100').json()['items'])
     assert client.get('/api/users',headers=headers).status_code == 401  # sessions were wiped
     assert client.post('/api/auth/demo-login').status_code == 200
@@ -491,7 +491,7 @@ def test_demo_startup_seeds_only_empty_database(tmp_path, monkeypatch):
     monkeypatch.setattr(config,'DATABASE_PATH',str(path))
     monkeypatch.setattr(config,'DEMO_MODE',True)
     with TestClient(app) as client:
-        assert len(client.get('/api/jobs').json()['items']) == 8
+        assert len(client.get('/api/jobs').json()['items']) == 9
     with sqlite3.connect(path) as db:
         db.execute("UPDATE jobs SET title = 'Keep this change' WHERE s_number = '1793'")
     with TestClient(app) as client:
