@@ -104,6 +104,20 @@
         return '<span class="kw kw-' + kind + '">' + esc(text) + '</span>';
     }
 
+    /** The one color key for the keyword chips; withLink adds the help-page link. */
+    var KEY_TERMS = [['level', 'Priority Level'], ['modifier', 'Top 5 Modifier'], ['boost', '"automatic boost rule"'],
+        ['emergency', 'emergency boost'], ['score', 'Score']];
+    function colorKey(options) {
+        options = options || {};
+        return '<div class="color-key"' + (options.id ? ' id="' + esc(options.id) + '"' : '') + '>' +
+            (options.label === false ? '' : '<span class="color-key-label">Color key</span>') +
+            '<ul class="kw-legend" aria-label="Color key">' + KEY_TERMS.map(function (term) {
+                return '<li>' + keyword(term[0], term[1]) + '</li>';
+            }).join('') + '</ul>' +
+            (options.withLink ? '<a class="color-key-link" href="/static/priority-help.html">How the priority score works</a>' : '') +
+            '</div>';
+    }
+
     /** Color a score breakdown from the server's segments; the server owns the wording. */
     function scoreBreakdown(segments) {
         return (segments || []).map(function (segment) { return keyword(segment.kind, segment.text); }).join('');
@@ -566,7 +580,7 @@
     global.UI = {
         esc: esc, icon: icon,
         STATIONS: STATIONS, STATION_META: STATION_META, PRIORITIES: PRIORITIES,
-        stationLabel: stationLabel, stationBadge: stationBadge, priorityBadge: priorityBadge, keyword: keyword, scoreBreakdown: scoreBreakdown, capitalize: capitalize,
+        stationLabel: stationLabel, stationBadge: stationBadge, priorityBadge: priorityBadge, keyword: keyword, colorKey: colorKey, scoreBreakdown: scoreBreakdown, capitalize: capitalize,
         toolId: toolId, toolIdText: toolIdText, inches: inches, number: number,
         meter: meter, lifeSeverity: lifeSeverity, stackbar: stackbar, stationLegend: stationLegend,
         parseDate: parseDate, formatDateTime: formatDateTime, formatDate: formatDate, formatDay: formatDay,

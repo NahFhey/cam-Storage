@@ -337,6 +337,9 @@ kbd {
 .kw-legend { display: flex; flex-wrap: wrap; gap: 0.4rem 0.6rem; align-items: center; margin: 0; padding: 0; list-style: none; }
 .kw-legend li { line-height: 1.9; }
 .score-breakdown .kw { line-height: 1.9; white-space: nowrap; }
+.color-key { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; margin: 0 0 0.75rem; font-size: 0.9rem; }
+.color-key-label { font-weight: 600; color: var(--muted); }
+.color-key-link { font-weight: 600; }
 
 /* ========== Forms ========== */
 

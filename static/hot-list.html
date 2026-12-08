@@ -29,6 +29,7 @@
                 <div class="card-title">Ranked jobs</div>
                 <div class="legend" id="legend"></div>
             </div>
+            <div id="hotListColorKey"></div>
             <div id="hotList"><div class="spinner"></div></div>
             <details style="margin-top:1rem">
                 <summary class="muted" style="cursor:pointer;font-weight:600">How ranking works</summary>
@@ -46,6 +47,7 @@
         var refreshBtn = document.getElementById('refreshBtn');
         var lastLoaded = null;
         refreshBtn.innerHTML = U.icon('refresh') + 'Refresh';
+        document.getElementById('hotListColorKey').innerHTML = U.colorKey({ withLink: true });
         document.getElementById('legend').innerHTML = U.stationLegend().replace(/^<div class="legend">|<\/div>$/g, '');
 
         function counts(j) {
