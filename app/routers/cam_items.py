@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 import config
 from app.cache import cache
+from app.drawings import attach_drawings
 from app.deps import get_admin_user
 from app.limiter import limiter
 from app.schemas import CamItemBulkCreate, CamItemCreate, CamItemUpdate
@@ -22,8 +23,9 @@ async def _default_material_life(db) -> float:
 
 
 async def _get_cam_or_404(db, cam_item_id: int) -> dict:
-    return await require_one(db, f"SELECT {CAM_ITEM_COLUMNS} FROM cam_items WHERE id = ?",
-                             (cam_item_id,), "CAM item not found")
+    cam = await require_one(db, f"SELECT {CAM_ITEM_COLUMNS} FROM cam_items WHERE id = ?",
+                            (cam_item_id,), "CAM item not found")
+    return (await attach_drawings(db, [cam]))[0]
 
 
 @router.get("")
@@ -51,7 +53,7 @@ async def list_cam_items(request: Request, job_id: Optional[int] = None, station
         params + [limit, skip]
     )
     return {
-        "items": items,
+        "items": await attach_drawings(db, items),
         "total": total,
         "skip": skip,
         "limit": limit,

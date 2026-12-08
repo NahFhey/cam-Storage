@@ -320,8 +320,8 @@ Interactive documentation is served at `/docs` while the server is running. Endp
 ## Backup and Maintenance
 
 ### Database Backup:
-- From the app: **Admin → Settings & data → Full database backup**
-- Automatically: `./backup_db.sh`, which is safe while the server is running and keeps the newest 30 copies in `~/cam-backups`. Don't `cp` the live database: it can copy a half-written state.
+- From the app: **Admin → Settings & data → Full database backup** downloads a ZIP with a consistent database snapshot and uploaded drawings. Restore accepts this ZIP or an older bare SQLite file (which leaves existing drawing files in place).
+- Automatically: `./backup_db.sh`, which is safe while the server is running and keeps the newest 30 copies in `~/cam-backups`, each with a matching `.drawings/` directory; restore that directory alongside the database, using `CAM_DRAWINGS_DIR` if configured. Don't `cp` the live database: it can copy a half-written state.
 
 ### Logs:
 - Application log: `cam_tracking.log` in the app directory

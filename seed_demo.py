@@ -1,11 +1,16 @@
 """Deterministic shop data for the hosted demo; never used by production tests."""
 import json
+import hashlib
 import secrets
 import sqlite3
+import struct
+import uuid
+import zlib
 from datetime import datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from database import hash_pin
+from app.drawings import CONTENT_TYPES, STORED_NAME, delete_drawing_file, drawings_dir
 
 JOBS = [
     ('1793', 'Door reinforcement bracket', 'top'),
@@ -26,6 +31,79 @@ MODIFIERS = {
 }
 OPERATORS = ['Maya', 'Luis', 'Owen', 'Nina', 'Elena']
 SHOP_TIMEZONE = ZoneInfo('America/New_York')
+
+
+def _demo_png(label):
+    """Small bitmap lettering keeps the sample drawing dependency-free."""
+    glyphs = dict(zip('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-', [
+        '01110/10001/10001/11111/10001/10001/10001', '11110/10001/10001/11110/10001/10001/11110',
+        '01111/10000/10000/10000/10000/10000/01111', '11110/10001/10001/10001/10001/10001/11110',
+        '11111/10000/10000/11110/10000/10000/11111', '11111/10000/10000/11110/10000/10000/10000',
+        '01111/10000/10000/10111/10001/10001/01111', '10001/10001/10001/11111/10001/10001/10001',
+        '11111/00100/00100/00100/00100/00100/11111', '00111/00010/00010/00010/10010/10010/01100',
+        '10001/10010/10100/11000/10100/10010/10001', '10000/10000/10000/10000/10000/10000/11111',
+        '10001/11011/10101/10101/10001/10001/10001', '10001/11001/10101/10011/10001/10001/10001',
+        '01110/10001/10001/10001/10001/10001/01110', '11110/10001/10001/11110/10000/10000/10000',
+        '01110/10001/10001/10001/10101/10010/01101', '11110/10001/10001/11110/10100/10010/10001',
+        '01111/10000/10000/01110/00001/00001/11110', '11111/00100/00100/00100/00100/00100/00100',
+        '10001/10001/10001/10001/10001/10001/01110', '10001/10001/10001/10001/10001/01010/00100',
+        '10001/10001/10001/10101/10101/10101/01010', '10001/10001/01010/00100/01010/10001/10001',
+        '10001/10001/01010/00100/00100/00100/00100', '11111/00001/00010/00100/01000/10000/11111',
+        '01110/10001/10011/10101/11001/10001/01110', '00100/01100/00100/00100/00100/00100/01110',
+        '01110/10001/00001/00010/00100/01000/11111', '11110/00001/00001/01110/00001/00001/11110',
+        '00010/00110/01010/10010/11111/00010/00010', '11111/10000/10000/11110/00001/00001/11110',
+        '01110/10000/10000/11110/10001/10001/01110', '11111/00001/00010/00100/01000/01000/01000',
+        '01110/10001/10001/01110/10001/10001/01110', '01110/10001/10001/01111/00001/00001/01110',
+        '00000/00000/00000/11111/00000/00000/00000']))
+    width, height = 620, 160
+    pixels = bytearray(b'\xf5\xf5\xf5' * width * height)
+    for line, text in enumerate(('Demo placeholder drawing', label)):
+        for i, char in enumerate(text.upper()):
+            for y, row in enumerate(glyphs.get(char, '00000/' * 6 + '00000').split('/')):
+                for x, value in enumerate(row):
+                    if value == '1':
+                        for dy in range(3):
+                            for dx in range(3):
+                                offset = ((20 + line * 60 + y * 3 + dy) * width + 20 + i * 21 + x * 3 + dx) * 3
+                                pixels[offset:offset+3] = b'\x20\x30\x40'
+    def chunk(kind, data):
+        return struct.pack('!I', len(data)) + kind + data + struct.pack('!I', zlib.crc32(kind + data))
+    scan = b''.join(b'\0' + pixels[y*width*3:(y+1)*width*3] for y in range(height))
+    return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('!2I5B', width, height, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(scan)) + chunk(b'IEND', b'')
+
+
+def _demo_pdf(label):
+    stream = f'BT /F1 20 Tf 40 160 Td (Demo placeholder drawing) Tj 0 -40 Td ({label}) Tj ET'.encode()
+    objects = [b'<< /Type /Catalog /Pages 2 0 R >>', b'<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+               b'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 620 240] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+               b'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+               f'<< /Length {len(stream)} >>\nstream\n'.encode() + stream + b'\nendstream']
+    out, offsets = b'%PDF-1.4\n', [0]
+    for i, obj in enumerate(objects, 1):
+        offsets.append(len(out))
+        out += f'{i} 0 obj\n'.encode() + obj + b'\nendobj\n'
+    xref = len(out)
+    out += b'xref\n0 6\n0000000000 65535 f \n' + b''.join(f'{offset:010d} 00000 n \n'.encode() for offset in offsets[1:])
+    return out + f'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n'.encode()
+
+
+def _seed_drawings(db, directory):
+    tour = db.execute('''SELECT c.job_id, c.cam_no FROM cam_items c
+        WHERE c.status_station='cabinet' AND EXISTS (SELECT 1 FROM cam_items a
+        WHERE a.job_id=c.job_id AND a.set_no!=c.set_no AND a.die_position=c.die_position
+        AND a.status_station='active') ORDER BY c.id LIMIT 1''').fetchone()
+    positions = [(tour[0], tour[1], 'svg'), (2, 1, 'png'), (3, 1, 'pdf')]
+    directory.mkdir(parents=True, exist_ok=True)
+    for job, cam, kind in positions:
+        number = db.execute('SELECT s_number FROM jobs WHERE id=?', (job,)).fetchone()[0]
+        label = f'S{number} Cam {cam}'
+        data = (_demo_png(label) if kind == 'png' else _demo_pdf(label) if kind == 'pdf' else
+                f'<svg xmlns="http://www.w3.org/2000/svg" width="620" height="240" viewBox="0 0 620 240"><rect width="620" height="240" fill="#f5f5f5"/><path d="M40 160 L100 100 H400 L490 160 Z" fill="none" stroke="#203040" stroke-width="3"/><text x="30" y="40" font-size="24">Demo placeholder drawing</text><text x="30" y="75" font-size="20">{label}</text></svg>'.encode())
+        name = f'{job}-{cam}-{uuid.uuid4().hex}.{kind}'
+        (directory / name).write_bytes(data)
+        db.execute('''INSERT INTO cam_drawings (job_id,cam_no,stored_name,original_filename,kind,
+            content_type,size_bytes,sha256,uploaded_by_user_id) VALUES (?,?,?,?,?,?,?,?,1)''',
+            (job, cam, name, f'{label}.{kind}', kind, CONTENT_TYPES[kind], len(data), hashlib.sha256(data).hexdigest()))
 
 
 def _cam_history(cid, target):
@@ -79,6 +157,11 @@ def seed_if_empty(path):
 def seed_demo(path, *, now=None):
     """Replace demo contents in one SQLite transaction, preserving the schema."""
     today = (now or datetime.now(timezone.utc)).astimezone(SHOP_TIMEZONE).date()
+    directory = drawings_dir(path)
+    if directory.exists():
+        for candidate in directory.iterdir():
+            if STORED_NAME.fullmatch(candidate.name):
+                delete_drawing_file(candidate.name, directory)
     working_days = []
 
     def stamp(days_ago, hour=8, minute=0, saturday=False):
@@ -98,7 +181,7 @@ def seed_demo(path, *, now=None):
     with sqlite3.connect(path) as db:
         db.execute('PRAGMA foreign_keys = ON')
         db.execute('BEGIN IMMEDIATE')
-        for table in ('sessions', 'priority_changes', 'moves', 'tool_lifespans', 'cam_items', 'jobs', 'users', 'config'):
+        for table in ('cam_drawings', 'sessions', 'priority_changes', 'moves', 'tool_lifespans', 'cam_items', 'jobs', 'users', 'config'):
             db.execute(f'DELETE FROM {table}')
         # Stable IDs make tour links and resets repeatable.
         db.execute('DELETE FROM sqlite_sequence')
@@ -188,3 +271,4 @@ def seed_demo(path, *, now=None):
                    (json.dumps({'job_ids': [job_ids[number] for number in (*MODIFIERS, '1793', '2301')],
                                 'set_by': 'Demo visitor',
                                 'set_at': (now or datetime.now(timezone.utc)).isoformat()}),))
+        _seed_drawings(db, directory)

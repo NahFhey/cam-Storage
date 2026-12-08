@@ -4,14 +4,18 @@ import os
 import shutil
 import sqlite3
 import tempfile
+from pathlib import Path
 from datetime import datetime
 
 import aiosqlite
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, Request
 from fastapi.responses import FileResponse, JSONResponse
+from starlette.background import BackgroundTask
 
 import config
 from app.cache import cache
+from app.backup import backup_sqlite, drawing_counts, export_archive, stage_archive
+from app.drawings import drawings_dir
 from app.deps import get_admin_user, get_current_user
 from app.schemas import ConfigUpdate
 from app.utils import csv_response, fetch_one
@@ -21,7 +25,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 APP_VERSION = "2.0.0"
-MAX_IMPORT_BYTES = 100 * 1024 * 1024
+MAX_IMPORT_BYTES = config.MAX_DB_IMPORT_BYTES
 REQUIRED_TABLES = {'jobs', 'cam_items', 'moves'}
 
 
@@ -171,11 +175,17 @@ async def export_priority_changes_csv(admin_user: dict = Depends(get_admin_user)
 
 @router.get("/api/export/database")
 async def export_database(admin_user: dict = Depends(get_admin_user)):
-    """Download the SQLite database file."""
+    """Download a consistent SQLite snapshot with its referenced drawings."""
     if config.DEMO_MODE:
         raise HTTPException(status_code=403, detail="Disabled in the demo")
-    return FileResponse(config.DATABASE_PATH, media_type="application/octet-stream",
-                        filename="cam_tracking_backup.db")
+    directory = tempfile.mkdtemp(prefix='cam-export-')
+    try:
+        archive = export_archive(Path(directory))
+        return FileResponse(archive, media_type='application/zip', filename='cam_tracking_backup.zip',
+                            background=BackgroundTask(shutil.rmtree, directory))
+    except Exception:
+        shutil.rmtree(directory)
+        raise
 
 
 def _inspect_database(path: str) -> dict:
@@ -197,56 +207,75 @@ def _inspect_database(path: str) -> dict:
 
 @router.post("/api/import/database")
 async def import_database(file: UploadFile = File(...), admin_user: dict = Depends(get_admin_user)):
-    """Replace ALL data with an uploaded SQLite database (the current file is backed up first)."""
+    """Restore a validated ZIP or a legacy bare SQLite database."""
     if config.DEMO_MODE:
         raise HTTPException(status_code=403, detail="Disabled in the demo")
-    if not file.filename.endswith(('.db', '.sqlite', '.sqlite3')):
-        raise HTTPException(status_code=400,
-                            detail="Invalid file type. Must be a SQLite database file (.db, .sqlite, or .sqlite3)")
-
-    content = await file.read()
-    size_mb = len(content) / (1024 * 1024)
-    if len(content) > MAX_IMPORT_BYTES:
-        raise HTTPException(status_code=413,
-                            detail=f"File too large. Maximum size is 100MB, uploaded file is {size_mb:.2f}MB")
-    if not content:
-        raise HTTPException(status_code=400, detail="Uploaded file is empty")
-
-    logger.info(f"Admin '{admin_user['username']}' uploading database file: {file.filename} ({size_mb:.2f}MB)")
-
-    fd, temp_path = tempfile.mkstemp(suffix='.db')
-    try:
-        with os.fdopen(fd, 'wb') as temp_file:
-            temp_file.write(content)
-
-        counts = _inspect_database(temp_path)
-
-        backup_path = f"{config.DATABASE_PATH}.backup.{datetime.now().strftime('%Y%m%d_%H%M%S')}"
-        if os.path.exists(config.DATABASE_PATH):
-            shutil.copy2(config.DATABASE_PATH, backup_path)
-
-        # Open connections to the old file are dropped; the frontend reloads afterwards
-        logger.warning(f"Admin '{admin_user['username']}' replacing database file")
-        shutil.move(temp_path, config.DATABASE_PATH)
-        await reset_pool()
-        # Older backups may predate newer tables (e.g. priority_changes)
-        migrate_database()
-        cache.invalidate()
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Database import failed for admin '{admin_user['username']}': {e}")
-        raise HTTPException(status_code=500, detail=f"Import failed: {e}")
-    finally:
-        if os.path.exists(temp_path):
-            os.unlink(temp_path)
-
-    logger.info(f"Database imported by admin '{admin_user['username']}': {counts}")
-    return {
-        "message": "Database imported successfully",
-        "backup_created": backup_path if os.path.exists(backup_path) else None,
-        **counts
-    }
+    suffix = Path(file.filename or '').suffix.lower()
+    if suffix not in {'.zip', '.db', '.sqlite', '.sqlite3'}:
+        raise HTTPException(400, 'Invalid file type. Choose .zip, .db, .sqlite or .sqlite3')
+    is_zip = suffix == '.zip'
+    limit = config.MAX_ZIP_IMPORT_BYTES if is_zip else MAX_IMPORT_BYTES
+    directory = drawings_dir()
+    directory.parent.mkdir(parents=True, exist_ok=True)
+    backup_path = None
+    drawings_backup = None
+    with tempfile.TemporaryDirectory(prefix='.cam-restore-', dir=directory.parent) as work:
+        work = Path(work)
+        upload = work / 'upload'
+        try:
+            size = 0
+            with upload.open('wb') as target:
+                while chunk := await file.read(64 * 1024):
+                    size += len(chunk)
+                    if size > limit:
+                        raise HTTPException(413, f'File too large. Maximum size is {limit // (1024 * 1024)} MB')
+                    target.write(chunk)
+            if not size:
+                raise HTTPException(400, 'Uploaded file is empty')
+            if is_zip:
+                counts = stage_archive(upload, work, _inspect_database)
+                replacement = work / 'cam_tracking.db'
+            else:
+                counts = _inspect_database(str(upload))
+                replacement = upload
+            stamp = datetime.now().strftime('%Y%m%d_%H%M%S_%f')
+            backup_path = f'{config.DATABASE_PATH}.backup.{stamp}'
+            backup_sqlite(config.DATABASE_PATH, backup_path)
+            await reset_pool()
+            # The old WAL must never be replayed onto the restored database.
+            for sidecar in ('-wal', '-shm'):
+                Path(str(config.DATABASE_PATH) + sidecar).unlink(missing_ok=True)
+            swapped = False
+            try:
+                if is_zip and directory.exists():
+                    drawings_backup = directory.with_name(directory.name + '.backup.' + stamp)
+                    os.replace(directory, drawings_backup)
+                if is_zip:
+                    os.replace(work / 'drawings', directory)
+                    swapped = True
+                # shutil.move also supports a database on a different filesystem.
+                shutil.move(str(replacement), config.DATABASE_PATH)
+                migrate_database()
+            except Exception:
+                for sidecar in ('-wal', '-shm'):
+                    Path(str(config.DATABASE_PATH) + sidecar).unlink(missing_ok=True)
+                shutil.copy2(backup_path, config.DATABASE_PATH)
+                if swapped:
+                    shutil.rmtree(directory)  # Only the staged, validated archive directory.
+                if drawings_backup:
+                    os.replace(drawings_backup, directory)
+                raise
+            cache.invalidate()
+            restored, missing = drawing_counts()
+        except HTTPException:
+            raise
+        except Exception as exc:
+            logger.exception('Database import failed')
+            raise HTTPException(500, f'Import failed: {exc}') from exc
+        finally:
+            await file.close()
+    return {'message': 'Database imported successfully', 'backup_created': backup_path,
+            'drawings_restored': restored if is_zip else 0, 'drawings_missing': missing, **counts}
 
 
 async def demo_admin(request: Request, db: aiosqlite.Connection = Depends(get_db)):

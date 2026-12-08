@@ -17,7 +17,7 @@ from slowapi.errors import RateLimitExceeded
 
 import config
 from app.limiter import limiter
-from app.routers import analytics, auth, cam_items, jobs, moves, priority, system
+from app.routers import analytics, auth, cam_items, jobs, moves, priority, system, drawings
 from database import init_database, migrate_database, reset_pool
 
 logging.basicConfig(
@@ -46,7 +46,7 @@ app = FastAPI(title="CAM Tracking Kiosk API", version=system.APP_VERSION, lifesp
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
-for module in (auth, jobs, cam_items, moves, priority, analytics, system):
+for module in (auth, jobs, cam_items, moves, priority, analytics, system, drawings):
     app.include_router(module.router)
 
 class RevalidatingStaticFiles(StaticFiles):

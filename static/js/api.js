@@ -177,13 +177,20 @@
         search: function (q) { return request('/search' + qs({ q: q })); },
         analytics: function (name, params) { return request('/analytics/' + name + qs(params)); },
 
+        drawings: function (jobId) { return request('/jobs/' + encodeURIComponent(jobId) + '/drawings'); },
+        uploadDrawing: function (jobId, camNo, file) {
+            var form = new FormData();
+            form.append('file', file);
+            return request('/jobs/' + encodeURIComponent(jobId) + '/drawings/' + encodeURIComponent(camNo), {method:'PUT', body:form});
+        },
+
         // Config
         config: function () { return request('/config'); },
         updateConfig: function (data) { return request('/config', { method: 'PATCH', json: data }); },
 
         // Data
         exportCsv: function (name) { return download('/export/' + name + '/csv', name.replace(/-/g, '_') + '.csv'); },
-        exportDatabase: function () { return download('/export/database', 'cam_tracking_backup.db'); },
+        exportDatabase: function () { return download('/export/database', 'cam_tracking_backup.zip'); },
         importDatabase: function (file) {
             var form = new FormData();
             form.append('file', file);

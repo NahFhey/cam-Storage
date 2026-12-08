@@ -22,17 +22,10 @@ from main import app, limiter
 @pytest.fixture
 def test_db_path():
     """Create a temporary database for testing"""
-    with tempfile.NamedTemporaryFile(delete=False, suffix='.db') as f:
-        db_path = f.name
-
-    # Initialize test database
-    init_database(db_path)
-
-    yield db_path
-
-    # Cleanup
-    if os.path.exists(db_path):
-        os.unlink(db_path)
+    with tempfile.TemporaryDirectory(prefix="cam-test-db-") as directory:
+        db_path = os.path.join(directory, 'test.db')
+        init_database(db_path)
+        yield db_path
 
 
 @pytest.fixture

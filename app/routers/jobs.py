@@ -3,6 +3,7 @@ import aiosqlite
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app.cache import cache
+from app.drawings import attach_drawings, delete_drawing_file
 from app.deps import get_admin_user
 from app.limiter import limiter
 from app.schemas import JobCreate, JobUpdate
@@ -39,7 +40,7 @@ async def get_job(job_id: int, db: aiosqlite.Connection = Depends(get_db)):
     cam_items = await fetch_all(
         db, f"SELECT {CAM_ITEM_COLUMNS} FROM cam_items WHERE job_id = ? ORDER BY set_no, cam_no", (job_id,)
     )
-    return {"job": job, "cam_items": cam_items}
+    return {"job": job, "cam_items": await attach_drawings(db, cam_items)}
 
 
 @router.get("/{job_id}/tool-stats")
@@ -102,7 +103,10 @@ async def delete_job(job_id: int, db: aiosqlite.Connection = Depends(get_db),
                      admin_user: dict = Depends(get_admin_user)):
     """Delete a job (cascades to cam items, moves and lifespans)."""
     await _get_job_or_404(db, job_id)
+    drawings = await fetch_all(db, "SELECT stored_name FROM cam_drawings WHERE job_id = ?", (job_id,))
     await db.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
     await db.commit()
     cache.invalidate()
+    for drawing in drawings:
+        delete_drawing_file(drawing["stored_name"])
     return {"success": True, "message": "Job deleted"}
