@@ -175,11 +175,11 @@
             undoBtn.classList.toggle('hidden', whole);
             var profile = document.getElementById('toolProfile');
             profile.classList.toggle('hidden', whole);
-            profile.innerHTML = CamProfile.svg(state.cam, {width:160,height:120});
+            profile.innerHTML = CamDrawing.thumbnail(state.cam, false);
             var row = document.getElementById('setProfiles');
             if (!row) { row = document.createElement('div'); row.id = 'setProfiles'; row.className = 'set-profiles'; document.getElementById('toolTitle').parentNode.appendChild(row); }
             row.classList.toggle('hidden', !whole);
-            row.innerHTML = whole ? state.setCams.map(function (c) { return '<span>' + CamProfile.svg(c, {width:64,height:64}) + '<small>Cam ' + c.cam_no + '</small></span>'; }).join('') : '';
+            row.innerHTML = whole ? state.setCams.map(function (c) { return '<span>' + CamDrawing.thumbnail(c, true) + '<small>Cam ' + c.cam_no + '</small></span>'; }).join('') : '';
             document.getElementById('lifeInfo').classList.toggle('hidden', whole);
             document.getElementById('historyBlock').classList.toggle('hidden', whole);
             document.querySelectorAll('.station-btn').forEach(function (btn) {
@@ -191,12 +191,6 @@
 
         document.querySelectorAll('[data-scope]').forEach(function (b) {
             b.addEventListener('click', function () { setScope(b.dataset.scope); });
-        });
-
-        document.getElementById('toolProfile').addEventListener('click', function () {
-            if (!state.cam) return;
-            U.openDialog({title:'Placeholder profile', body:'<div class="profile-large">' + CamProfile.svg(state.cam, {width:480,height:360}) + '</div>', cancelLabel:false, confirmLabel:'Close',
-                onOpen:function (dialog) { dialog.classList.add('profile-dialog'); }});
         });
 
         function camDescription(cam) {

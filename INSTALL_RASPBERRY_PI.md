@@ -159,9 +159,9 @@ Any USB scanner in **keyboard (HID) mode** works with no setup on the Pi. Config
 
 ## 7. Backups
 
-**From the app:** Admin → Settings & data → *Full database backup* downloads a copy of the database. *Restore from backup* replaces all data with an uploaded backup, and saves the current database on the Pi first.
+**From the app:** Admin → Settings & data → *Full database backup* downloads a ZIP containing a consistent database snapshot and drawings. *Restore from backup* accepts the ZIP or a bare SQLite database, saving current data first; a bare database leaves current drawing files in place.
 
-**Automatic nightly backups:** `backup_db.sh` makes a consistent copy while the server is running. It keeps the newest 30 backups in `~/cam-backups`.
+**Automatic nightly backups:** `backup_db.sh` makes a consistent copy while the server is running. It keeps the newest 30 backups in `~/cam-backups`, with a matching `.drawings/` directory for each; restore that directory to the database's adjacent `drawings/` directory (or `CAM_DRAWINGS_DIR` if configured).
 
 ```bash
 chmod +x ~/cam-tracking/backup_db.sh

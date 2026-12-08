@@ -12,6 +12,7 @@ from dataclasses import asdict, dataclass
 from typing import Dict, Optional
 
 from business_logic import CAM_ITEM_COLUMNS
+from app.drawings import attach_drawings
 
 @dataclass
 class ParsedEntry:
@@ -112,7 +113,7 @@ async def _find_cams(db, job_id: int, extra_where: str = "", params: tuple = (),
         f"SELECT {CAM_ITEM_COLUMNS} FROM cam_items WHERE job_id = ? {extra_where} ORDER BY {order}",
         (job_id,) + params
     )
-    return [dict(row) for row in await cursor.fetchall()]
+    return await attach_drawings(db, [dict(row) for row in await cursor.fetchall()])
 
 
 async def resolve_entry(db, entry: str) -> Dict:

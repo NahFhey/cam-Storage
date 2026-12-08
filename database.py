@@ -212,6 +212,21 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);
 CREATE INDEX IF NOT EXISTS idx_users_active ON users(active);
 
+CREATE TABLE IF NOT EXISTS cam_drawings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    cam_no INTEGER NOT NULL,
+    stored_name TEXT NOT NULL UNIQUE,
+    original_filename TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK(kind IN ('pdf','png','jpeg','svg','other')),
+    content_type TEXT NOT NULL,
+    size_bytes INTEGER NOT NULL,
+    sha256 TEXT NOT NULL,
+    uploaded_by_user_id INTEGER REFERENCES users(id),
+    uploaded_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(job_id, cam_no)
+);
+
 -- Tool lifespans table: tracks each lifespan (creation/refill to refill)
 CREATE TABLE IF NOT EXISTS tool_lifespans (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

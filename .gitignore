@@ -9,3 +9,5 @@ venv/
 *.db-journal
 *.log
 .DS_Store
+drawings/
+.venv

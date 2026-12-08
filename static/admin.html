@@ -7,6 +7,7 @@
     <link rel="stylesheet" href="/static/css/styles.css">
     <script src="/static/js/ui.js"></script>
     <script src="/static/js/api.js"></script>
+    <script src="/static/js/drawings.js"></script>
     <script src="/static/js/layout.js"></script>
 </head>
 <body data-page="admin" data-requires="admin">
@@ -73,6 +74,7 @@
                         <div class="preview-note" id="bulkPreview"></div>
                         <button type="submit" class="btn btn-primary btn-lg">Create tools</button>
                     </div>
+                    <div id="bulkDrawingStatus" role="status"></div>
                 </form>
             </div>
 
@@ -176,11 +178,11 @@
                 <div class="card-header">
                     <div>
                         <div class="card-title" style="color:var(--danger)">Restore database</div>
-                        <div class="card-subtitle">Replaces ALL current data with a backup file. A copy of the current database is saved on the server first.</div>
+                        <div class="card-subtitle">Replaces ALL current data with a backup file. The current database and drawings are backed up on the server first. ZIP backups restore drawings; bare databases keep current drawing files.</div>
                     </div>
                 </div>
                 <div class="row">
-                    <input type="file" id="dbFile" class="input" accept=".db,.sqlite,.sqlite3" style="flex:1;min-width:220px">
+                    <input type="file" id="dbFile" class="input" accept=".zip,.db,.sqlite,.sqlite3" style="flex:1;min-width:220px">
                     <button type="button" class="btn btn-danger btn-lg" id="importBtn"></button>
                 </div>
             </div>
@@ -203,10 +205,13 @@
         var LOADERS = { jobs: loadJobs, tools: loadTools, top5: loadTop5, users: loadUsers, settings: loadSettings };
 
         function showTab(name, force) {
+            var requestedHash = name;
+            name = name.split('?')[0];
             if (TABS.indexOf(name) < 0) name = 'jobs';
             document.querySelectorAll('.tab').forEach(function (t) { t.setAttribute('aria-selected', String(t.dataset.tab === name)); });
             document.querySelectorAll('.tab-panel').forEach(function (p) { p.classList.toggle('hidden', p.id !== 'tab-' + name); });
-            if (location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
+            var hash = name === 'tools' && requestedHash.indexOf('?') >= 0 ? requestedHash : name;
+            if (location.hash !== '#' + hash) history.replaceState(null, '', '#' + hash);
             if (force || !loaded[name]) {
                 loaded[name] = true;
                 LOADERS[name]();
@@ -216,7 +221,7 @@
             t.addEventListener('click', function () { showTab(t.dataset.tab); });
         });
         window.addEventListener('hashchange', function () {
-            if (Auth.isAdmin()) showTab(location.hash.slice(1));
+            if (Auth.isAdmin()) showTab(location.hash.slice(1), true);
         });
 
         function priorityOptions(selected) {
@@ -393,6 +398,7 @@
             row.innerHTML = '<strong></strong>' +
                 '<select class="select select-sm cam-die" aria-label="Cam position"><option value="">Cam position…</option><option value="upper">Upper</option><option value="lower">Lower</option></select>' +
                 '<select class="select select-sm cam-orient" aria-label="Orientation"><option value="">Orientation…</option><option value="enter">Enter</option><option value="exit">Exit</option></select>' +
+                '<label>Drawing (optional)<input type="file" class="input cam-drawing"></label>' +
                 '<button type="button" class="btn btn-sm btn-ghost btn-icon" aria-label="Remove cam">' + U.icon('x') + '</button>';
             row.querySelector('button').addEventListener('click', function () {
                 if (camRows.children.length > 1) { row.remove(); renumberCams(); }
@@ -434,8 +440,23 @@
             try {
                 var result = await API.createCamItemsBulk({ job_id: jobId, num_sets: numSets, cams: cams });
                 U.toast(result.created_count + ' tools ready', { type: 'success', detail: 'Existing tools were left unchanged.' });
+                var failures = [];
+                var rows = Array.from(camRows.children);
+                for (var i = 0; i < rows.length; i++) {
+                    var input = rows[i].querySelector('.cam-drawing');
+                    if (!input.files[0]) continue;
+                    try {
+                        await API.uploadDrawing(jobId, i + 1, input.files[0]);
+                        input.value = '';
+                    } catch (err) {
+                        var message = 'Cam ' + (i + 1) + ': ' + err.message;
+                        failures.push(message);
+                        U.toast(message, {type:'error'});
+                    }
+                }
+                document.getElementById('bulkDrawingStatus').innerHTML = failures.map(function (message) { return U.inlineAlert(message, 'error'); }).join('');
                 document.getElementById('editJob').value = jobId;
-                loadEditTools();
+                await loadEditTools();
             } catch (err) {
                 U.toast(err.message, { type: 'error' });
             } finally {
@@ -445,10 +466,15 @@
 
         async function loadTools() {
             try { await refreshJobs(); } catch (err) { U.toast(err.message, { type: 'error' }); }
-            loadEditTools();
+            var requested = new URLSearchParams(location.hash.split('?')[1] || '').get('job');
+            if (requested && jobById(requested)) document.getElementById('editJob').value = requested;
+            await loadEditTools();
         }
 
-        document.getElementById('editJob').addEventListener('change', loadEditTools);
+        document.getElementById('editJob').addEventListener('change', function () {
+            history.replaceState(null, '', '#tools?job=' + encodeURIComponent(this.value));
+            loadEditTools();
+        });
 
         async function loadEditTools() {
             var container = document.getElementById('editTools');
@@ -464,9 +490,18 @@
                     container.innerHTML = U.emptyState('tool', 'This job has no tools yet', 'Use “Add sets & cams” above.');
                     return;
                 }
+                var positions = [];
+                data.cam_items.forEach(function (cam) {
+                    if (!positions.some(function (p) { return p.cam_no === cam.cam_no; })) positions.push(cam);
+                });
+                var drawingsHtml = '<h3>Drawings by cam position</h3><p class="muted">Shared by this cam position in every set. Maximum file size: 20 MB.</p><div class="table-wrap"><table class="table"><thead><tr><th>Cam</th><th>Drawing</th><th>Upload</th></tr></thead><tbody>' +
+                    positions.map(function (cam) {
+                        return '<tr><td>Cam ' + esc(cam.cam_no) + '</td><td>' + CamDrawing.thumbnail(cam, false) + '</td><td><button type="button" class="btn btn-primary btn-lg drawing-upload" data-upload-cam="' + esc(cam.cam_no) + '">' +
+                            (cam.drawing ? 'Replace drawing' : 'Upload drawing') + '</button><input type="file" hidden data-drawing-file="' + esc(cam.cam_no) + '" aria-label="Drawing for Cam ' + esc(cam.cam_no) + '"></td></tr>';
+                    }).join('') + '</tbody></table></div>';
                 var prevSet = null;
-                container.innerHTML = '<div class="table-wrap"><table class="table"><thead><tr><th>Set</th><th>Cam</th><th>Station</th>' +
-                    '<th>Cam position</th><th>Orientation</th><th>Material life (in)</th><th>Profile JSON</th><th>Notes</th></tr></thead><tbody>' +
+                container.innerHTML = drawingsHtml + '<div class="table-wrap"><table class="table"><thead><tr><th>Set</th><th>Cam</th><th>Station</th>' +
+                    '<th>Cam position</th><th>Orientation</th><th>Material life (in)</th><th>Notes</th></tr></thead><tbody>' +
                     data.cam_items.map(function (c) {
                         var newSet = c.set_no !== prevSet;
                         prevSet = c.set_no;
@@ -478,9 +513,23 @@
                             '<td><select class="select select-sm" data-field="enter_die_steel"><option value="">—</option>' +
                             ['enter', 'exit'].map(function (v) { return '<option value="' + v + '"' + (c.enter_die_steel === v ? ' selected' : '') + '>' + U.capitalize(v) + '</option>'; }).join('') + '</select></td>' +
                             '<td><input type="number" class="input input-sm" data-field="max_material_life" step="0.001" min="0.001" max="2" inputmode="decimal" style="width:7rem" value="' + esc(c.max_material_life) + '"></td>' +
-                            '<td><textarea class="textarea" data-field="profile_params" rows="2" maxlength="4000" aria-label="Profile JSON for Cam ' + c.cam_no + '" placeholder="{&quot;length&quot;:120,&quot;height&quot;:42,&quot;bevel_deg&quot;:45}">' + esc(c.profile_params || '') + '</textarea></td>' +
                             '<td><input type="text" class="input input-sm" data-field="notes" maxlength="1000" style="min-width:12rem" value="' + esc(c.notes || '') + '"></td></tr>';
                     }).join('') + '</tbody></table></div>';
+                container.querySelectorAll('[data-upload-cam]').forEach(function (button) {
+                    var input = container.querySelector('[data-drawing-file="' + button.dataset.uploadCam + '"]');
+                    button.addEventListener('click', function () { input.click(); });
+                    input.addEventListener('change', async function () {
+                        if (!input.files[0]) return;
+                        U.setLoading(button, true);
+                        try {
+                            await API.uploadDrawing(jobId, button.dataset.uploadCam, input.files[0]);
+                            U.toast('Cam ' + button.dataset.uploadCam + ' drawing saved', {type:'success'});
+                            await loadEditTools();
+                        } catch (err) {
+                            U.toast('Cam ' + button.dataset.uploadCam + ': ' + err.message, {type:'error'});
+                        } finally { U.setLoading(button, false); input.value = ''; }
+                    });
+                });
                 container.querySelectorAll('[data-field]').forEach(function (field) {
                     field.addEventListener('change', function () { saveTool(field.closest('tr')); });
                     if (field.type === 'text') field.addEventListener('keydown', function (e) { if (e.key === 'Enter') field.blur(); });
@@ -495,16 +544,10 @@
             row.querySelectorAll('[data-field]').forEach(function (f) {
                 var v = f.value.trim();
                 if (f.dataset.field === 'max_material_life') { if (v) updates.max_material_life = parseFloat(v); }
-                else if (f.dataset.field === 'profile_params') updates.profile_params = v || null;
                 else if (f.dataset.field === 'notes') updates.notes = v;
                 else if (v) updates[f.dataset.field] = v;
             });
             try {
-                if (updates.profile_params) {
-                    var profile;
-                    try { profile = JSON.parse(updates.profile_params); } catch (e) { throw new Error('Profile must be valid JSON'); }
-                    if (!profile || typeof profile !== 'object' || Array.isArray(profile)) throw new Error('Profile must be a JSON object');
-                }
                 await API.updateCamItem(row.dataset.cam, updates);
                 flashRow(row);
             } catch (err) {
@@ -884,7 +927,7 @@
         ];
         document.getElementById('exports').innerHTML = EXPORTS.map(function (e) {
             return '<button type="button" class="btn btn-lg" data-export="' + e[0] + '">' + U.icon('download') + e[1] + '</button>';
-        }).join('') + '<button type="button" class="btn btn-lg" id="dbExport">' + U.icon('database') + 'Full database backup</button>';
+        }).join('') + '<button type="button" class="btn btn-lg" id="dbExport">' + U.icon('database') + 'Full database backup (ZIP with drawings)</button>';
         document.querySelectorAll('[data-export]').forEach(function (b) {
             b.addEventListener('click', async function () {
                 U.setLoading(b, true);
@@ -932,7 +975,7 @@
         importBtn.addEventListener('click', async function () {
             var file = document.getElementById('dbFile').files[0];
             if (!file) { U.toast('Choose a backup file first', { type: 'warning' }); return; }
-            if (!/\.(db|sqlite|sqlite3)$/i.test(file.name)) { U.toast('Choose a .db, .sqlite or .sqlite3 file', { type: 'warning' }); return; }
+            if (!/\.(zip|db|sqlite|sqlite3)$/i.test(file.name)) { U.toast('Choose a .zip, .db, .sqlite or .sqlite3 file', { type: 'warning' }); return; }
             var result = await U.openDialog({
                 title: 'Replace all data?', danger: true, confirmLabel: 'Replace all data',
                 text: 'Every job, tool, move and user will be replaced by the contents of ' + file.name + '. Type REPLACE to confirm.',

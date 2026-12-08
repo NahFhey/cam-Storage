@@ -29,11 +29,11 @@
     ];
     var jobInfo = [
         info('job', '#stationTiles', 'This job’s station totals', 'These totals cover every set of the job. Check whether enough sharpened tooling is available before planning a swap.'),
-        info('job', '#toolsTable tbody tr:first-child', 'Read a cam row', 'Each cam row shows a profile thumbnail, station, sharpenings and material left. Compare copies to choose ready tooling and plan refills.')
+        info('job', '#toolsTable tbody tr:first-child', 'Read a cam row', 'Each cam row shows a drawing thumbnail, station, sharpenings and material left. Compare copies to choose ready tooling and plan refills.')
     ];
     var moveInfo = [
         info('entry', '#moveCard .tool-header > div:first-child', 'Confirm the tool', 'The title identifies job, set and cam. The cam position chip says upper or lower and identifies enter or exit steel.', {view:'replacement'}),
-        info('entry', '#toolProfile', 'Profile thumbnail', 'The placeholder profile helps you recognize the cam’s shape and orientation. Actual tooling should still be checked against its label.', {view:'replacement'}),
+        info('entry', '#toolProfile', 'Cam drawing', 'The customer drawing is shared by this cam position in every set. Tap it to open the drawing full screen.', {view:'replacement'}),
         info('entry', '#lifeInfo', 'Material left', 'This meter estimates usable steel remaining after sharpening. Low material means the tool is approaching Refill.', {view:'replacement'}),
         info('entry', '#moveCard [aria-label="What to move"]', 'One cam or a whole set', 'This cam records one tool; Whole set applies a move to every cam in the set. Leave This cam selected for this replacement.', {view:'replacement'}),
         info('entry', '#stationGrid', 'Four stations', 'Active is in use on the floor; Sharpen is sharpening and shimming. Cabinet is sharp and ready; Refill replaces end-of-life steels and re-burns the profile.', {view:'replacement'}),
