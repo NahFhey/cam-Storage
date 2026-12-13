@@ -4,7 +4,7 @@ Get the CAM Tracking Kiosk running in 5 minutes for testing and development.
 
 ## Prerequisites
 
-- Python 3.8 or later
+- Python 3.11 or later
 - Web browser (Chrome/Chromium recommended)
 
 ## Installation

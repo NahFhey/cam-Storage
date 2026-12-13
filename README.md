@@ -67,7 +67,7 @@ The application maintains a complete audit log of all movements, computes priori
 ## Installation
 
 ### Requirements:
-- Python 3.8 or later
+- Python 3.11 or later
 - SQLite 3 (included with Python)
 - Modern web browser (Chromium recommended for kiosk mode)
 
@@ -88,7 +88,7 @@ The server starts on `http://0.0.0.0:8000`. On first database creation, a random
 ### On Windows (Development):
 
 ```cmd
-# 1. Install Python 3.8+ from python.org
+# 1. Install Python 3.11+ from python.org
 
 # 2. Install dependencies
 pip install -r requirements.txt
